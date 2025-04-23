@@ -21,5 +21,8 @@
         <param name="dynamic_tf_publish_rate" value="50.0" /> <!-- Hz -->
         <param name="sim_linear_velocity" value="0.2" />      <!-- m/s -->
         <param name="sim_angular_velocity" value="0.25" />     <!-- rad/s -->
+
+        <param name="imu_topic" value="/tf" />
+        <param name="use_simulation" value="true" />
     </node>
 </launch>

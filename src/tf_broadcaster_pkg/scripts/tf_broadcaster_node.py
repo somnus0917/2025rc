@@ -73,7 +73,7 @@ class RobotMotionSimulator:
 class TfBroadcasterNode:
     """TF广播节点类，负责处理静态和动态坐标变换"""
     
-    def __init__(self, use_simulation=True):
+    def __init__(self, use_simulation):
         """初始化TF广播节点
         
         Args:
@@ -140,8 +140,8 @@ class TfBroadcasterNode:
         self.angular_velocity = rospy.get_param('~sim_angular_velocity', 0.2)
         
         # IMU订阅相关参数
-        self.imu_topic = rospy.get_param('~imu_topic', '/imu/data')
-        self.use_simulation = rospy.get_param('~use_simulation', True)
+        self.imu_topic = rospy.get_param('~imu_topic', '/tf')
+        self.use_simulation = rospy.get_param('~use_simulation')         #关键在于这里
         
         # 记录参数到日志
         rospy.loginfo("LiDAR Offset (base_link -> lidar_link): x=%.2f, y=%.2f, z=%.2f, R=%.2f, P=%.2f, Y=%.2f",
