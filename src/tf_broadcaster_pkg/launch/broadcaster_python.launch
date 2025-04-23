@@ -1,0 +1,25 @@
+<launch>
+    <!-- Start the TF Broadcaster Node (Python version) -->
+    <node pkg="tf_broadcaster_pkg" type="tf_broadcaster_node.py" name="tf_broadcaster_node" output="screen">
+        <!-- Static TF Offset Parameters (base_link -> sensor_link) -->
+        <!-- Distances in meters, angles in radians -->
+        <param name="lidar_offset/x" value="0.15" />
+        <param name="lidar_offset/y" value="0.0" />
+        <param name="lidar_offset/z" value="0.25" />
+        <param name="lidar_offset/roll" value="0.0" />
+        <param name="lidar_offset/pitch" value="0.0" />
+        <param name="lidar_offset/yaw" value="0.0" />
+
+        <param name="imu_offset/x" value="0.0" />
+        <param name="imu_offset/y" value="-0.05" /> <!-- 5cm right of base_link center -->
+        <param name="imu_offset/z" value="0.1" />
+        <param name="imu_offset/roll" value="0.0" />
+        <param name="imu_offset/pitch" value="0.0" />
+        <param name="imu_offset/yaw" value="0.0" />
+
+        <!-- Dynamic TF Parameters (world -> base_link simulation) -->
+        <param name="dynamic_tf_publish_rate" value="50.0" /> <!-- Hz -->
+        <param name="sim_linear_velocity" value="0.2" />      <!-- m/s -->
+        <param name="sim_angular_velocity" value="0.25" />     <!-- rad/s -->
+    </node>
+</launch>

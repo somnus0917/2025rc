@@ -1,0 +1,2 @@
+ros_test:tf_broadcaster_pkg
+-DCATKIN_DEVEL_PREFIX=/home/somnus/catkin_ws/devel -DCMAKE_INSTALL_PREFIX=/home/somnus/catkin_ws/install -G Unix Makefiles
