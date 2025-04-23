@@ -7,6 +7,8 @@ import math
 from tf_conversions import transformations
 from geometry_msgs.msg import PoseStamped, Pose
 from std_msgs.msg import Header
+from nav_msgs.msg import Odometry
+
 
 # 全局变量，用于存储机器人位置
 current_x = 0.0
@@ -140,7 +142,7 @@ class TfBroadcasterNode:
         self.angular_velocity = rospy.get_param('~sim_angular_velocity', 0.2)
         
         # IMU订阅相关参数
-        self.imu_topic = rospy.get_param('~imu_topic', '/tf')
+        self.imu_topic = rospy.get_param('~imu_topic', '/Odometry')
         self.use_simulation = rospy.get_param('~use_simulation')         #关键在于这里
         
         # 记录参数到日志
@@ -214,7 +216,7 @@ class TfBroadcasterNode:
     def _setup_imu_subscriber(self):
         """设置 IMU 数据订阅器。当使用真实 IMU 数据时调用此方法"""
         # 订阅 IMU 数据话题
-        rospy.Subscriber(self.imu_topic, PoseStamped, self._imu_callback)
+        rospy.Subscriber(self.imu_topic, Odometry, self._imu_callback)
         rospy.loginfo("Subscribed to IMU topic: %s", self.imu_topic)
     
     def _imu_callback(self, msg):
