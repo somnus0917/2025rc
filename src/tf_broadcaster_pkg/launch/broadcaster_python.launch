@@ -22,7 +22,7 @@
         <param name="sim_linear_velocity" value="0.2" />      <!-- m/s -->
         <param name="sim_angular_velocity" value="0.25" />     <!-- rad/s -->
 
-        <param name="imu_topic" value="/Odometry" />
-        <param name="use_simulation" value="true" />
+        <param name="imu_topic" value="/imu/data" />
+        <param name="use_simulation" value="false" />
     </node>
 </launch>

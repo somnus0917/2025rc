@@ -132,6 +132,7 @@ if(NOT CMAKE_INSTALL_LOCAL_ONLY)
   # Include the install script for each subdirectory.
   include("/home/somnus/catkin_ws/build/gtest/cmake_install.cmake")
   include("/home/somnus/catkin_ws/build/ros_test/cmake_install.cmake")
+  include("/home/somnus/catkin_ws/build/pointlio_simulator/cmake_install.cmake")
   include("/home/somnus/catkin_ws/build/tf_broadcaster_pkg/cmake_install.cmake")
 
 endif()

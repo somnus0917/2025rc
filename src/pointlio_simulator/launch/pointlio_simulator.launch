@@ -1,0 +1,7 @@
+<launch>
+  <node pkg="pointlio_simulator" type="pointlio_simulator.py" name="pointlio_simulator" output="screen">
+    <param name="publish_freq" value="10.0" />
+    <param name="frame_id" value="lidar_link" />
+    <param name="odom_frame_id" value="odom" />
+  </node>
+</launch>
