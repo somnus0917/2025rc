@@ -6,4 +6,5 @@
 # testing this directory and lists subdirectories to be tested as well.
 subdirs("gtest")
 subdirs("ros_test")
+subdirs("pointlio_simulator")
 subdirs("tf_broadcaster_pkg")

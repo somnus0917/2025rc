@@ -4,11 +4,12 @@ import rospy
 import tf2_ros
 import geometry_msgs.msg
 import math
+from tf.transformations import quaternion_from_euler
 from tf_conversions import transformations
-from geometry_msgs.msg import PoseStamped, Pose
+from geometry_msgs.msg import PoseStamped, Pose ,Twist, Point, Quaternion, Vector3
 from std_msgs.msg import Header
 from nav_msgs.msg import Odometry
-
+import tf
 
 # 全局变量，用于存储机器人位置
 current_x = 0.0
@@ -35,6 +36,108 @@ def get_robot_pose(req):
     
     return pose
 
+class OdometryPublisher:
+    """机器人里程计发布器类，负责将机器人位置信息发布为nav_msgs/Odometry格式"""
+    
+    def __init__(self, publish_rate=50.0, linear_velocity=0.1, angular_velocity=0.2, frame_id='odom', child_frame_id='base_link'):
+        """初始化里程计发布器"""
+        # 声明全局变量
+        global current_x, current_y, current_theta
+        
+        # 运动参数
+        self.publish_rate = publish_rate
+        self.linear_velocity = linear_velocity
+        self.angular_velocity = angular_velocity
+        
+        # 坐标系设置
+        self.frame_id = frame_id
+        self.child_frame_id = child_frame_id
+        
+        # 初始化机器人位置
+        current_x = 0.0
+        current_y = 0.0
+        current_theta = 0.0  # 偏航角（弧度）
+        self.last_time = rospy.Time.now()
+        
+        # 创建发布器
+        self.odom_pub = rospy.Publisher('odom', Odometry, queue_size=50)
+        
+        # 创建定时器
+        self.timer = rospy.Timer(rospy.Duration(1.0 / self.publish_rate), self.publish_odometry)
+        
+        rospy.loginfo("Odometry Publisher Parameters:")
+        rospy.loginfo("  publish_rate: %.2f Hz", self.publish_rate)
+        rospy.loginfo("  sim_linear_velocity: %.2f m/s", self.linear_velocity)
+        rospy.loginfo("  sim_angular_velocity: %.2f rad/s", self.angular_velocity)
+        rospy.loginfo("  frame_id: %s", self.frame_id)
+        rospy.loginfo("  child_frame_id: %s", self.child_frame_id)
+    
+    def update_position(self, dt):
+        """更新机器人位置"""
+        global current_x, current_y, current_theta
+        
+        # 简单的里程计模拟
+        delta_x = self.linear_velocity * math.cos(current_theta) * dt
+        delta_y = self.linear_velocity * math.sin(current_theta) * dt
+        delta_theta = self.angular_velocity * dt
+        
+        current_x += delta_x
+        current_y += delta_y
+        current_theta += delta_theta
+    
+    def publish_odometry(self, event):
+        """发布里程计数据"""
+        global current_x, current_y, current_theta
+        
+        current_time = rospy.Time.now()
+        dt = (current_time - self.last_time).to_sec()
+        self.last_time = current_time
+        
+        # 更新位置
+        self.update_position(dt)
+        
+        # 创建四元数
+        odom_quat = tf.transformations.quaternion_from_euler(0, 0, current_theta)
+        
+        # 发布里程计消息
+        odom = Odometry()
+        odom.header.stamp = current_time
+        odom.header.frame_id = self.frame_id
+        
+        # 设置位置
+        odom.pose.pose = Pose(Point(current_x, current_y, 0.0), Quaternion(*odom_quat))
+        
+        # 设置速度
+        odom.child_frame_id = self.child_frame_id
+        odom.twist.twist = Twist(Vector3(self.linear_velocity, 0, 0), Vector3(0, 0, self.angular_velocity))
+        
+        # 添加协方差
+        # 这里使用简单的协方差矩阵，实际应用中应该根据传感器特性调整
+        odom.pose.covariance = [0.001, 0, 0, 0, 0, 0,
+                                0, 0.001, 0, 0, 0, 0,
+                                0, 0, 0.001, 0, 0, 0,
+                                0, 0, 0, 0.001, 0, 0,
+                                0, 0, 0, 0, 0.001, 0,
+                                0, 0, 0, 0, 0, 0.001]
+        odom.twist.covariance = [0.001, 0, 0, 0, 0, 0,
+                                0, 0.001, 0, 0, 0, 0,
+                                0, 0, 0.001, 0, 0, 0,
+                                0, 0, 0, 0.001, 0, 0,
+                                0, 0, 0, 0, 0.001, 0,
+                                0, 0, 0, 0, 0, 0.001]
+        
+        # 发布里程计消息
+        self.odom_pub.publish(odom)
+        
+        # 可选：发布tf变换
+        # odom_broadcaster = tf.TransformBroadcaster()
+        # odom_broadcaster.sendTransform(
+        #     (current_x, current_y, 0.),
+        #     odom_quat,
+        #     current_time,
+        #     self.child_frame_id,
+        #     self.frame_id
+        # )
 class RobotMotionSimulator:
     """机器人运动模拟器类，负责模拟机器人的运动"""
     
@@ -111,6 +214,11 @@ class TfBroadcasterNode:
                 linear_velocity=self.linear_velocity,
                 angular_velocity=self.angular_velocity
             )
+            # self.motion_simulator = OdometryPublisher(
+            #     publish_rate=self.publish_rate,
+            #     linear_velocity=self.linear_velocity,
+            #     angular_velocity=self.angular_velocity
+            # )
         else:
             # 如果不使用模拟，订阅外部IMU数据
             self._setup_imu_subscriber()
