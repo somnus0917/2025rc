@@ -485,7 +485,6 @@ class TfBroadcasterNode:
         while not rospy.is_shutdown():
             current_time = rospy.Time.now()
             dt = (current_time - last_time).to_sec()
-            
             # 如果使用模拟模式，更新机器人位置
             if self.use_simulation:
                 self.motion_simulator.update_position(dt)
