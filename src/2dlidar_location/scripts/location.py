@@ -1,0 +1,123 @@
+import rospy
+import math
+import tf
+from tf.transformations import euler_from_quaternion, quaternion_from_euler
+from sensor_msgs.msg import Imu,LaserScan
+
+last_loc = [] # 上一个位置，分别是leftx, lefty, rightx, righty
+current_loc = [] # 当前的位置
+
+detect_time = 10 # 检测时间
+output_loc = [] # 输出的位置
+raw_laser_data = [] # 原始的激光雷达数据
+origin__point_angle = [0,90,180,270] #初始的点云角度。分别对应FRONT, LEFT, BACK, RIGHT
+
+angle_threshold = 5 
+max_expand_angle = 30 # 最大扩展角度
+premited_distance = 0.5 # 两次检测的距离阈值
+angle_min, angle_max, angle_increment = 0, 0, 0 # 激光雷达的角度范围和增量
+
+def read_imu(msg:Imu):
+    # 读取imu数据获取当前小车的角度
+    global current_angle
+    orientation = msg.orientation
+    (roll, pitch, yaw) = euler_from_quaternion([orientation.x, orientation.y, orientation.z, orientation.w])
+    current_angle = yaw
+
+def read_target_angle(angle):
+    global angle_min, angle_increment, raw_laser_data
+    rad=math.radians(angle)
+    index = int((rad - angle_min) / angle_increment)
+    return raw_laser_data[index] if 0 <= index < len(raw_laser_data) else float('inf')
+
+
+def record_first_location(target_angle):
+    """
+    暂时没加上初次算平均值，而是直接选择5秒后的最后一个值
+    """
+    global raw_laser_data,detect_time
+    distance = []
+    d=0
+    while True:
+        for angle in target_angle:
+            distance.append(read_target_angle(angle))
+        print(f"第{d}秒内测量距离：")
+        print(f"font_from{target_angle[0]}= {distance[0]},left_from{target_angle[1]}= {distance[1]},")
+        print(f"back_from{target_angle[2]}= {distance[2]},right_from{target_angle[3]}= {distance[3]}")
+        d += 1
+        if d > detect_time:
+            break
+        
+        rospy.sleep(1)
+        
+    return distance
+
+def laser_callback(msg:LaserScan):
+    global raw_laser_data, angle_min, angle_max, angle_increment
+    angle_min, angle_max, angle_increment = msg.angle_min, msg.angle_max, msg.angle_increment
+    raw_laser_data = msg.ranges
+
+def record_current_location(target_angle):
+    """
+    更新当前位置，动态左右扩展直到找到满足条件的距离
+    加入最大扩展角度限制，防止死循环
+    """
+    global last_loc, current_loc, premited_distance, angle_threshold, max_expand_angle
+    distance = []
+    
+    for idx, angle in enumerate(target_angle):
+        temp = read_target_angle(angle)
+        minus = abs(temp - last_loc[idx])
+        
+        if minus <= premited_distance:
+            # 直接记录
+            distance.append(temp)
+        else:
+            # 超过阈值，需要左右扩展
+            offset = 1  # 初始偏移倍数
+            found = False
+            while not found:
+                expand_angle = offset * angle_threshold
+                if expand_angle > max_expand_angle:
+                    print(f"Warning: Angle {angle} 扩展超出最大限制，使用初始值")
+                    distance.append(temp)  # 用最初的temp，即便误差大
+                    break
+
+                # 向左偏移
+                temp_left = read_target_angle(angle - expand_angle)
+                minus_left = abs(temp_left * math.cos(math.radians(expand_angle)) - last_loc[idx])
+
+                # 向右偏移
+                temp_right = read_target_angle(angle + expand_angle)
+                minus_right = abs(temp_right * math.cos(math.radians(expand_angle)) - last_loc[idx])
+
+                # 判断左右哪个符合条件
+                if minus_left <= premited_distance:
+                    distance.append(temp_left)
+                    found = True
+                elif minus_right <= premited_distance:
+                    distance.append(temp_right)
+                    found = True
+                else:
+                    offset += 1  # 没找到，继续扩大偏移
+
+    current_loc = distance
+
+def main():
+    global last_loc, current_loc, output_loc
+    rospy.init_node('location_node', anonymous=True)
+    rospy.Subscriber('/imu', Imu, read_imu)
+    rospy.Subscriber('/scan',LaserScan,laser_callback)
+    last_loc = record_first_location(origin__point_angle)
+    while not rospy.is_shutdown():
+        record_current_location(origin__point_angle)
+        print(f"last_loc: {last_loc}")
+        print(f"current_loc: {current_loc}")
+        last_loc = current_loc
+        rospy.sleep(0.5)  # 控制输出频率
+
+if __name__ == '__main__':
+    try:
+        main()
+    except rospy.ROSInterruptException:
+        pass
