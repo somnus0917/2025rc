@@ -33,7 +33,7 @@ def read_target_angle(angle):
 
 def record_first_location(target_angle):
     """
-    暂时没加上初次算平均值，而是直接选择5秒后的最后一个值
+    暂时没加上初次算平均值，而是直接选择5秒后的最后一个值，之所以这么设计是为了防止初始位置信息不稳定。
     """
     global raw_laser_data,detect_time
     distance = []
@@ -61,6 +61,7 @@ def record_current_location(target_angle):
     """
     更新当前位置，动态左右扩展直到找到满足条件的距离
     加入最大扩展角度限制，防止死循环
+    输出的distance是一个列表，分别对应FRONT, LEFT, BACK, RIGHT
     """
     global last_loc, current_loc, premited_distance, angle_threshold, max_expand_angle
     distance = []
