@@ -6,6 +6,11 @@ from tf2_msgs.msg import TFMessage
 from tf.transformations import euler_from_quaternion, quaternion_from_euler
 import math
 from geometry_msgs.msg import PoseStamped
+from UART1 import SerialPortHandler
+
+serial_handler = SerialPortHandler(port="/dev/ttyUSB0", baudrate=115200, timeout=2)  # 修改为端口号
+serial_handler.open_port()
+
 
 dx = 0.1  # 偏移量
 dy = 0.0
@@ -28,6 +33,7 @@ def publish_pose(robot_x, robot_y, robot_z, robot_quat, robot_yaw, stamp, frame_
     pose_msg.pose.orientation.z = robot_quat[2]
     pose_msg.pose.orientation.w = robot_quat[3]
     pose_pub.publish(pose_msg)
+    serial_handler.send_data([robot_x,robot_y])
     angle=math.degrees(robot_yaw)
     rospy.loginfo(f"Published pose: x={robot_x:.3f}, y={robot_y:.3f}, z={robot_z:.3f}, yaw={robot_yaw:.3f}, angle={angle:.3f}")
 
@@ -78,4 +84,8 @@ def listen():
     rospy.spin()
 
 if __name__ == '__main__':
-    listen()
+    try:
+        listen()
+    finally:
+        serial_handler.close_port()
+        rospy.loginfo("Serial port closed.")

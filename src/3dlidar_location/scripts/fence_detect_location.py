@@ -14,8 +14,8 @@ class FenceDetector:
     def __init__(self):
         rospy.init_node('fence_detector_with_imu', anonymous=True)
 
-        rospy.Subscriber("/point_cloud", PointCloud2, self.point_cloud_callback)
-        rospy.Subscriber("/imu/data", Imu, self.imu_callback)
+        rospy.Subscriber("/livox/lidar", PointCloud2, self.point_cloud_callback)
+        rospy.Subscriber("/livox/imu", Imu, self.imu_callback)
 
         self.current_yaw = 0.0  
 
