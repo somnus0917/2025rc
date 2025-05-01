@@ -1,4 +1,0 @@
-# 请求部分（为空，不需要任何输入参数）
----
-# 响应部分
-geometry_msgs/PoseStamped pose  # 机器人位姿（包含位置和方向）
