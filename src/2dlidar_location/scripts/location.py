@@ -9,16 +9,16 @@ from sensor_msgs.msg import Imu,LaserScan
 
 last_loc = [] # 上一个位置，分别是leftx, lefty, rightx, righty
 current_loc = [] # 当前的位置
-
-detect_time = 10 # 检测时间
+current_angle = 0 # 当前的角度
+detect_time = 5 # 检测时间
 output_loc = [] # 输出的位置
 raw_laser_data = [] # 原始的激光雷达数据
-origin__point_angle = [0,90,180,270] #初始的点云角度。分别对应FRONT, LEFT, BACK, RIGHT
+origin__point_angle = [0,90,180,-90] #初始的点云角度。分别对应FRONT, LEFT, BACK, RIGHT
 
 angle_threshold = 5 
 max_expand_angle = 30 # 最大扩展角度
 premited_distance = 0.5 # 两次检测的距离阈值
-angle_min, angle_max, angle_increment = 0, 0, 0 # 激光雷达的角度范围和增量
+angle_min, angle_max, angle_increment = 0, 0, 0.1 # 激光雷达的角度范围和增量
 
 def read_imu(msg:Imu):
     # 读取imu数据获取当前小车的角度
@@ -31,6 +31,9 @@ def read_target_angle(angle):
     global angle_min, angle_increment, raw_laser_data
     rad=math.radians(angle)
     index = int((rad - angle_min) / angle_increment)
+    index_range = int((angle_max - angle_min) / angle_increment)
+    angle_index_range = len(raw_laser_data)
+    #print(f"angle:{angle},index:{index},index_range:{index_range},angle_range:{angle_index_range}")
     return raw_laser_data[index] if 0 <= index < len(raw_laser_data) else float('inf')
 
 
@@ -59,6 +62,7 @@ def laser_callback(msg:LaserScan):
     global raw_laser_data, angle_min, angle_max, angle_increment
     angle_min, angle_max, angle_increment = msg.angle_min, msg.angle_max, msg.angle_increment
     raw_laser_data = msg.ranges
+    angle_increment = msg.angle_increment
 
 def record_current_location(target_angle):
     """
@@ -68,11 +72,13 @@ def record_current_location(target_angle):
     """
     global last_loc, current_loc, premited_distance, angle_threshold, max_expand_angle
     distance = []
-    
     for idx, angle in enumerate(target_angle):
         temp = read_target_angle(angle)
+        if temp == float('inf') and last_loc[idx] == float('inf'):
+            distance.append(float('inf'))  # 如果当前和上次都是无效值，则记录为无效
+            continue  # 如果当前和上次都是无效值，则跳过
         minus = abs(temp - last_loc[idx])
-        
+        print(f"target_angle:{angle},minus:{minus}")
         if minus <= premited_distance:
             # 直接记录
             distance.append(temp)
@@ -89,18 +95,22 @@ def record_current_location(target_angle):
 
                 # 向左偏移
                 temp_left = read_target_angle(angle - expand_angle)
-                minus_left = abs(temp_left * math.cos(math.radians(expand_angle)) - last_loc[idx])
+                left_dis = temp_left*math.cos(math.radians(expand_angle))
+                minus_left = abs(left_dis - last_loc[idx])
 
                 # 向右偏移
                 temp_right = read_target_angle(angle + expand_angle)
-                minus_right = abs(temp_right * math.cos(math.radians(expand_angle)) - last_loc[idx])
+                right_dis = temp_right*math.cos(math.radians(expand_angle))
+                minus_right = abs(right_dis - last_loc[idx])
+                
+                print(f"ex_angel={expand_angle},angle-={angle-expand_angle},temp-={temp_left},distance={minus_left},angle+={angle+expand_angle},temp+={temp_right},distance={minus_right}")
 
                 # 判断左右哪个符合条件
                 if minus_left <= premited_distance:
-                    distance.append(temp_left)
+                    distance.append(left_dis)
                     found = True
                 elif minus_right <= premited_distance:
-                    distance.append(temp_right)
+                    distance.append(right_dis)
                     found = True
                 else:
                     offset += 1  # 没找到，继续扩大偏移
@@ -110,7 +120,7 @@ def record_current_location(target_angle):
 def main():
     global last_loc, current_loc, output_loc
     rospy.init_node('location_node', anonymous=True)
-    rospy.Subscriber('/imu', Imu, read_imu)
+    #rospy.Subscriber('/imu', Imu, read_imu)
     rospy.Subscriber('/scan',LaserScan,laser_callback)
     last_loc = record_first_location(origin__point_angle)
     while not rospy.is_shutdown():
@@ -118,7 +128,7 @@ def main():
         print(f"last_loc: {last_loc}")
         print(f"current_loc: {current_loc}")
         last_loc = current_loc
-        rospy.sleep(0.5)  # 控制输出频率
+        rospy.sleep(1)  # 控制输出频率
 
 if __name__ == '__main__':
     try:
