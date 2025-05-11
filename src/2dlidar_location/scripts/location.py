@@ -17,15 +17,30 @@ origin__point_angle = [0,90,180,-90] #初始的点云角度。分别对应FRONT,
 
 angle_threshold = 5 
 max_expand_angle = 30 # 最大扩展角度
-premited_distance = 0.5 # 两次检测的距离阈值
+premited_distance = 0.2 # 两次检测的距离阈值
 angle_min, angle_max, angle_increment = 0, 0, 0.1 # 激光雷达的角度范围和增量
+has_origin = False # 是否有初始位置
 
-def read_imu(msg:Imu):
-    # 读取imu数据获取当前小车的角度
-    global current_angle
+
+def read_imu(msg: Imu):
+    global current_angle, origin_yaw, has_origin
+
     orientation = msg.orientation
-    (roll, pitch, yaw) = euler_from_quaternion([orientation.x, orientation.y, orientation.z, orientation.w])
-    current_angle = yaw
+    _, _, yaw = euler_from_quaternion([orientation.x, orientation.y, orientation.z, orientation.w])
+
+    if not has_origin:
+        origin_yaw = yaw
+        current_angle = 0.0
+        has_origin = True
+    else:
+        # 处理角度回绕问题，保持角度连续性
+        delta_yaw = normalize_angle(yaw - origin_yaw)
+        current_angle = math.degrees(delta_yaw)
+
+def normalize_angle(angle):
+    """将角度归一化到 [-pi, pi]"""
+    return math.atan2(math.sin(angle), math.cos(angle))
+
 
 def read_target_angle(angle):
     global angle_min, angle_increment, raw_laser_data
@@ -103,28 +118,40 @@ def record_current_location(target_angle):
                 right_dis = temp_right*math.cos(math.radians(expand_angle))
                 minus_right = abs(right_dis - last_loc[idx])
                 
-                print(f"ex_angel={expand_angle},angle-={angle-expand_angle},temp-={temp_left},distance={minus_left},angle+={angle+expand_angle},temp+={temp_right},distance={minus_right}")
+                #print(f"ex_angel={expand_angle},angle-={angle-expand_angle},temp-={temp_left},distance={minus_left},angle+={angle+expand_angle},temp+={temp_right},distance={minus_right}")
 
                 # 判断左右哪个符合条件
-                if minus_left <= premited_distance:
-                    distance.append(left_dis)
+                #如果两边都符合情况。
+                if minus_left <= premited_distance and minus_right <= premited_distance:
+                    # 选择相对小的
+                    if minus_left < minus_right:
+                        distance.append(left_dis)
+                    else:
+                        distance.append(right_dis)
                     found = True
-                elif minus_right <= premited_distance:
+                elif minus_left > premited_distance and minus_right <= premited_distance:
                     distance.append(right_dis)
                     found = True
+                elif minus_left <= premited_distance and minus_right > premited_distance:
+                    distance.append(left_dis)
+                    found = True
                 else:
-                    offset += 1  # 没找到，继续扩大偏移
-
+                    offset += 1  # 没找到，继续扩大偏移 
+                
     current_loc = distance
 
 def main():
     global last_loc, current_loc, output_loc
     rospy.init_node('location_node', anonymous=True)
-    #rospy.Subscriber('/imu', Imu, read_imu)
+    rospy.Subscriber('/imu', Imu, read_imu)        #imu回调函数
     rospy.Subscriber('/scan',LaserScan,laser_callback)
     last_loc = record_first_location(origin__point_angle)
     while not rospy.is_shutdown():
-        record_current_location(origin__point_angle)
+        #角度偏移
+        nenew_point_angle = [x - current_angle for x in origin__point_angle]
+        record_current_location(nenew_point_angle)
+        print(f"current_angle: {current_angle}")
+        print(f"origin__point_angle: {origin__point_angle},nenew_point_angle: {nenew_point_angle}")
         print(f"last_loc: {last_loc}")
         print(f"current_loc: {current_loc}")
         last_loc = current_loc
