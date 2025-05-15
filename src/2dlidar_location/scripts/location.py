@@ -49,7 +49,10 @@ def read_target_angle(angle):
     index_range = int((angle_max - angle_min) / angle_increment)
     angle_index_range = len(raw_laser_data)
     #print(f"angle:{angle},index:{index},index_range:{index_range},angle_range:{angle_index_range}")
-    return raw_laser_data[index] if 0 <= index < len(raw_laser_data) else float('inf')
+    distance = raw_laser_data[index]
+    if distance < 0.1 or 0 < index < len(raw_laser_data):       #添加了距离过进的检测关系
+        distance = float('inf')
+    return distance
 
 
 def record_first_location(target_angle):
@@ -139,6 +142,12 @@ def record_current_location(target_angle):
                     offset += 1  # 没找到，继续扩大偏移 
                 
     current_loc = distance
+
+def periodic_check():
+    """
+    定时检查当前获取的位置信息是否正确，待完成，感觉不一定有必要
+    """
+    pass
 
 def main():
     global last_loc, current_loc, output_loc
