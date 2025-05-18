@@ -13,7 +13,7 @@ current_angle = 0 # 当前的角度
 detect_time = 5 # 检测时间
 output_loc = [] # 输出的位置
 raw_laser_data = [] # 原始的激光雷达数据
-origin__point_angle = [0,90,180,-90] #初始的点云角度。分别对应FRONT, LEFT, BACK, RIGHT
+origin_point_angle = [0,90,180,-90] #初始的点云角度。分别对应FRONT, LEFT, BACK, RIGHT
 
 angle_threshold = 5 
 max_expand_angle = 30 # 最大扩展角度
@@ -96,7 +96,7 @@ def record_current_location(target_angle):
             distance.append(float('inf'))  # 如果当前和上次都是无效值，则记录为无效
             continue  # 如果当前和上次都是无效值，则跳过
         minus = abs(temp - last_loc[idx])
-        print(f"target_angle:{angle},minus:{minus}")
+        print(f"目标角度:{angle},与上一次的差值:{minus}")
         if minus <= premited_distance:
             # 直接记录
             distance.append(temp)
@@ -107,7 +107,7 @@ def record_current_location(target_angle):
             while not found:
                 expand_angle = offset * angle_threshold
                 if expand_angle > max_expand_angle:
-                    print(f"Warning: Angle {angle} 扩展超出最大限制，使用初始值")
+                    print(f"警告: 初始目标角度 {angle} 扩展超出最大限制，使用初始值")
                     distance.append(temp)  # 用最初的temp，即便误差大
                     break
 
@@ -154,15 +154,14 @@ def main():
     rospy.init_node('location_node', anonymous=True)
     rospy.Subscriber('/imu', Imu, read_imu)        #imu回调函数
     rospy.Subscriber('/scan',LaserScan,laser_callback)
-    last_loc = record_first_location(origin__point_angle)
+    last_loc = record_first_location(origin_point_angle)
     while not rospy.is_shutdown():
         #角度偏移
-        nenew_point_angle = [x - current_angle for x in origin__point_angle]
+        nenew_point_angle = [x - current_angle for x in origin_point_angle]
         record_current_location(nenew_point_angle)
-        print(f"current_angle: {current_angle}")
-        print(f"origin__point_angle: {origin__point_angle},nenew_point_angle: {nenew_point_angle}")
-        print(f"last_loc: {last_loc}")
-        print(f"current_loc: {current_loc}")
+        print(f"origin_point_angle: {origin_point_angle},nenew_point_angle: {nenew_point_angle}")
+        print(f"上一次记录的位置: {last_loc}")
+        print(f"这一次记录的位置: {current_loc}")
         last_loc = current_loc
         rospy.sleep(1)  # 控制输出频率
 
