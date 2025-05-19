@@ -50,7 +50,7 @@ def read_target_angle(angle):
         print("激光雷达数据范围错误")
         return float('inf')
     
-    index = int((rad - angle_min) / angle_increment) % index_range
+    index = int((rad - angle_min) / angle_increment) % index_range #读取时遇到越界就求余数
     angle_index_range = len(raw_laser_data)
     #print(f"angle:{angle},index:{index},index_range:{index_range},angle_range:{angle_index_range}")
     distance = raw_laser_data[index]
@@ -64,21 +64,25 @@ def record_first_location(target_angle):
     暂时没加上初次算平均值，而是直接选择5秒后的最后一个值，之所以这么设计是为了防止初始位置信息不稳定。
     """
     global raw_laser_data,detect_time
-    distance = []
-    d=0
-    while True:
-        for angle in target_angle:
-            distance.append(read_target_angle(angle))
-        print(f"第{d}秒内测量距离：")
-        print(f"font_from{target_angle[0]}= {distance[0]},left_from{target_angle[1]}= {distance[1]},")
-        print(f"back_from{target_angle[2]}= {distance[2]},right_from{target_angle[3]}= {distance[3]}")
-        d += 1
-        if d > detect_time:
-            break
+    latest_distance = []
+    for second in range(detect_time):
+        distances = []
+        try:
+            for angle in target_angle:
+                dist = read_target_angle(angle)
+                distances.append(dist)
+        except Exception as e:
+            rospy.logwarn(f"读取激光数据失败: {e}")
+            distances = [0] * len(target_angle)  # 如果读取失败，使用0填充
         
-        rospy.sleep(1)
-        
-    return distance
+        print(f"第{second}秒内测量距离：")
+        print(f"前方{target_angle[0]}= {distances[0]},左方{target_angle[1]}= {distances[1]},")
+        print(f"后方{target_angle[2]}= {distances[2]},右方{target_angle[3]}= {distances[3]}")
+        latest_distance = distances
+        rospy.sleep(1)  # 等待1秒钟，模拟检测时间
+    
+    return latest_distance
+
 
 def laser_callback(msg:LaserScan):
     global raw_laser_data, angle_min, angle_max, angle_increment
