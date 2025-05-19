@@ -10,9 +10,10 @@ from sensor_msgs.msg import Imu,LaserScan
 last_loc = [] # 上一个位置，分别是leftx, lefty, rightx, righty
 current_loc = [] # 当前的位置
 current_angle = 0 # 当前的角度
-detect_time = 5 # 检测时间
+detect_time = 2 # 检测时间
 output_loc = [] # 输出的位置
 raw_laser_data = [] # 原始的激光雷达数据
+origin_point_angle = [0,90,180,-90] #初始的点云角度。分别对应FRONT, LEFT, BACK, RIGHT
 origin_point_angle = [0,90,180,-90] #初始的点云角度。分别对应FRONT, LEFT, BACK, RIGHT
 
 angle_threshold = 5 
@@ -60,21 +61,25 @@ def record_first_location(target_angle):
     暂时没加上初次算平均值，而是直接选择5秒后的最后一个值，之所以这么设计是为了防止初始位置信息不稳定。
     """
     global raw_laser_data,detect_time
-    distance = []
-    d=0
-    while True:
-        for angle in target_angle:
-            distance.append(read_target_angle(angle))
-        print(f"第{d}秒内测量距离：")
-        print(f"font_from{target_angle[0]}= {distance[0]},left_from{target_angle[1]}= {distance[1]},")
-        print(f"back_from{target_angle[2]}= {distance[2]},right_from{target_angle[3]}= {distance[3]}")
-        d += 1
-        if d > detect_time:
-            break
+    latest_distance = []
+    for second in range(detect_time):
+        distances = []
+        try:
+            for angle in target_angle:
+                dist = read_target_angle(angle)
+                distances.append(dist)
+        except Exception as e:
+            rospy.logwarn(f"读取激光数据失败: {e}")
+            distances = [0] * len(target_angle)  # 如果读取失败，使用0填充
         
-        rospy.sleep(1)
-        
-    return distance
+        print(f"第{second}秒内测量距离：")
+        print(f"前方{target_angle[0]}= {distances[0]},左方{target_angle[1]}= {distances[1]},")
+        print(f"后方{target_angle[2]}= {distances[2]},右方{target_angle[3]}= {distances[3]}")
+        latest_distance = distances
+        rospy.sleep(1)  # 等待1秒钟，模拟检测时间
+    
+    return latest_distance
+
 
 def laser_callback(msg:LaserScan):
     global raw_laser_data, angle_min, angle_max, angle_increment
@@ -107,7 +112,7 @@ def record_current_location(target_angle):
             while not found:
                 expand_angle = offset * angle_threshold
                 if expand_angle > max_expand_angle:
-                    print(f"Warning: Angle {angle} 扩展超出最大限制，使用初始值")
+                    print(f"警告: 初始目标角度 {angle} 扩展超出最大限制，使用初始值")
                     distance.append(temp)  # 用最初的temp，即便误差大
                     break
 
@@ -143,6 +148,12 @@ def record_current_location(target_angle):
                 
     current_loc = distance
 
+def periodic_check():
+    """
+    定时检查当前获取的位置信息是否正确，待完成，感觉不一定有必要
+    """
+    pass
+
 def main():
     global last_loc, current_loc, output_loc
     rospy.init_node('location_node', anonymous=True)
@@ -157,6 +168,7 @@ def main():
     last_loc = record_first_location(origin_point_angle)
     while not rospy.is_shutdown():
         #角度偏移
+        nenew_point_angle = [x - current_angle for x in origin_point_angle]
         nenew_point_angle = [x - current_angle for x in origin_point_angle]
         record_current_location(nenew_point_angle)
         print(f"当前小车的角度: {current_angle}")
