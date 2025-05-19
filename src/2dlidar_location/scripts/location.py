@@ -10,7 +10,7 @@ from sensor_msgs.msg import Imu,LaserScan
 last_loc = [] # 上一个位置，分别是leftx, lefty, rightx, righty
 current_loc = [] # 当前的位置
 current_angle = 0 # 当前的角度
-detect_time = 5 # 检测时间
+detect_time = 2 # 检测时间
 output_loc = [] # 输出的位置
 raw_laser_data = [] # 原始的激光雷达数据
 origin_point_angle = [0,90,180,-90] #初始的点云角度。分别对应FRONT, LEFT, BACK, RIGHT
@@ -45,8 +45,12 @@ def normalize_angle(angle):
 def read_target_angle(angle):
     global angle_min, angle_increment, raw_laser_data
     rad=math.radians(angle)
-    index = int((rad - angle_min) / angle_increment)
     index_range = int((angle_max - angle_min) / angle_increment)
+    if index_range == 0:
+        print("激光雷达数据范围错误")
+        return float('inf')
+    
+    index = int((rad - angle_min) / angle_increment) % index_range
     angle_index_range = len(raw_laser_data)
     #print(f"angle:{angle},index:{index},index_range:{index_range},angle_range:{angle_index_range}")
     distance = raw_laser_data[index]
