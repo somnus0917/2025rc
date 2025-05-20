@@ -1,11 +1,212 @@
-#! /usr/bin/env python3
-# -*- coding: utf-8 -*-
+#!/usr/bin/env python3
+# coding=utf-8
 
 import rospy
-import numpy as np
 import math
-from sensor_msgs.msg import LaserScan
 import tf
-from geometry_msgs.msg import TransformStamped
+import numpy as np
+from tf.transformations import euler_from_quaternion, quaternion_from_euler
+from sensor_msgs.msg import Imu, LaserScan
+from geometry_msgs.msg import PoseStamped, TransformStamped
+import tf2_ros
+
+# 全局变量定义
+current_angle = 0  # 当前机器人角度
+has_origin = False  # 是否有初始位置
+origin_yaw = 0
+
+# 雷达相关配置
+lidar1_data = []  # 第一个雷达的原始数据
+lidar2_data = []  # 第二个雷达的原始数据
+lidar1_params = {"angle_min": 0, "angle_max": 0, "angle_increment": 0.1}
+lidar2_params = {"angle_min": 0, "angle_max": 0, "angle_increment": 0.1}
+
+# 雷达到机器人中心的变换关系
+
+lidar1_to_base = {  #左雷达
+    "x": -0.210,  # 雷达1相对于机器人中心的x偏移
+    "y": -0.262,  # 雷达1相对于机器人中心的y偏移
+    "yaw": -45  # 雷达1相对于机器人中心的角度偏移(角度)
+}
+
+lidar2_to_base = {  #右雷达
+    "x": 0.210,  # 雷达2相对于机器人中心的x偏移
+    "y": -0.262,   # 雷达2相对于机器人中心的y偏移
+    "yaw": 45  # 雷达2相对于机器人中心的角度偏移(弧度)
+}
+
+# 机器人位置
+robot_position = {"x": 0.0, "y": 0.0, "yaw": 0.0}
+
+def read_imu(msg: Imu):
+    global current_angle, origin_yaw, has_origin
+
+    orientation = msg.orientation
+    _, _, yaw = euler_from_quaternion([orientation.x, orientation.y, orientation.z, orientation.w])
+
+    if not has_origin:
+        origin_yaw = yaw
+        current_angle = 0.0
+        has_origin = True
+    else:
+        # 处理角度回绕问题，保持角度连续性
+        delta_yaw = normalize_angle(yaw - origin_yaw)
+        current_angle = math.degrees(delta_yaw)
+        robot_position["yaw"] = current_angle  # 存储弧度值
+
+def normalize_angle(angle):
+    """将角度归一化到 [-pi, pi]"""
+    return math.atan2(math.sin(angle), math.cos(angle))
+
+def lidar1_callback(msg: LaserScan):
+    global lidar1_data, lidar1_params
+    lidar1_params["angle_min"] = msg.angle_min
+    lidar1_params["angle_max"] = msg.angle_max
+    lidar1_params["angle_increment"] = msg.angle_increment
+    lidar1_data = msg.ranges
+    
+def lidar2_callback(msg: LaserScan):
+    global lidar2_data, lidar2_params
+    lidar2_params["angle_min"] = msg.angle_min
+    lidar2_params["angle_max"] = msg.angle_max
+    lidar2_params["angle_increment"] = msg.angle_increment
+    lidar2_data = msg.ranges
+
+def get_angle_index(angle_rad, params):
+    """获取角度对应的激光雷达数组索引"""
+    index_range = int((params["angle_max"] - params["angle_min"]) / params["angle_increment"])
+    if index_range <= 0:
+        rospy.logerr("Invalid angle range or increment.")
+        return -1
+    
+    # 确保角度在[-pi, pi]范围内
+    angle_rad = normalize_angle(angle_rad)
+    
+    # 计算索引
+    index = int((angle_rad - params["angle_min"]) / params["angle_increment"]) % index_range
+    return index
+
+def get_distance_at_angle(angle_deg, lidar_data, params):
+    """获取指定角度的距离"""
+    angle_rad = math.radians(angle_deg)
+    index = get_angle_index(angle_rad, params)
+    
+    if index >= 0 and index < len(lidar_data):
+        return lidar_data[index]
+    else:
+        return float('inf')
+
+def calculate_robot_position():
+    """使用两个雷达数据计算机器人中心位置"""
+    global robot_position, lidar1_data, lidar2_data
+
+    if len(lidar1_data) == 0 or len(lidar2_data) == 0:
+        return
+
+    angles = [0, 90, 180, -90]  # 后、左、前、右 （倒置后）
+    
+    # 调整角度以考虑机器人当前朝向    
+    # 从两个雷达获取距离数据
+    lidar1_distances = [get_distance_at_angle(angle, lidar1_data, lidar1_params) for angle in angles]
+    lidar2_distances = [get_distance_at_angle(angle, lidar2_data, lidar2_params) for angle in angles]
+    
+    origin_angle_left = [angle - lidar1_to_base["yaw"] for angle in angles]
+    adjusted_angle_left = [(angle + current_angle) % 360 for angle in origin_angle_left]
+    origin_angle_right = [angle - lidar2_to_base["yaw"] for angle in angles]
+    adjusted_angle_right = [(angle + current_angle) % 360 for angle in origin_angle_right]
+    # adjusted_angle_left中能用到的只有左方和后方，即index为0和1的角度值
+    # adjusted_angle_right中能用的只有后方和右方，即index为0和3的角度值
+    #rospy.loginfo(f"Adjusted angles: {origin_adjust_angle}")
+
+    """
+    简单的计算机器人位置，还没有考虑机器人自身旋转带来的影响。
+    要给初始偏移量乘上自身的yaw角的三角函数，还有robot_x和robot_y在不同自身yaw角的时候，计算的公式也会不同。
+    """ 
+    robot_x = get_distance_at_angle(adjusted_angle_left[1],lidar1_data,lidar1_params) - lidar1_to_base["x"]
+    robot_y = get_distance_at_angle(adjusted_angle_left[0],lidar1_data,lidar1_params) - lidar1_to_base["y"]
+    rospy.loginfo(f"robot_x:{robot_x}, robot_y: {robot_y}")
+    
+
+    #rospy.loginfo(f"LeftLidar distances: {lidar1_distances}")
+    #rospy.loginfo(f"RightLidar distances: {lidar2_distances}")
+    
+
+def publish_tf():
+    """发布TF树"""
+    br = tf2_ros.TransformBroadcaster()
+    
+    # 发布 base_link -> lidar1 变换
+    t1 = TransformStamped()
+    t1.header.stamp = rospy.Time.now()
+    t1.header.frame_id = "base_link"
+    t1.child_frame_id = "lidar1"
+    t1.transform.translation.x = lidar1_to_base["x"]
+    t1.transform.translation.y = lidar1_to_base["y"]
+    t1.transform.translation.z = 0.0
+    q1 = quaternion_from_euler(0, 0, lidar1_to_base["yaw"])
+    t1.transform.rotation.x = q1[0]
+    t1.transform.rotation.y = q1[1]
+    t1.transform.rotation.z = q1[2]
+    t1.transform.rotation.w = q1[3]
+    br.sendTransform(t1)
+    
+    # 发布 base_link -> lidar2 变换
+    t2 = TransformStamped()
+    t2.header.stamp = rospy.Time.now()
+    t2.header.frame_id = "base_link"
+    t2.child_frame_id = "lidar2"
+    t2.transform.translation.x = lidar2_to_base["x"]
+    t2.transform.translation.y = lidar2_to_base["y"]
+    t2.transform.translation.z = 0.0
+    q2 = quaternion_from_euler(0, 0, lidar2_to_base["yaw"])
+    t2.transform.rotation.x = q2[0]
+    t2.transform.rotation.y = q2[1]
+    t2.transform.rotation.z = q2[2]
+    t2.transform.rotation.w = q2[3]
+    br.sendTransform(t2)
+    
+    # 发布 odom -> base_link 变换
+    t3 = TransformStamped()
+    t3.header.stamp = rospy.Time.now()
+    t3.header.frame_id = "odom"
+    t3.child_frame_id = "base_link"
+    t3.transform.translation.x = robot_position["x"]
+    t3.transform.translation.y = robot_position["y"]
+    t3.transform.translation.z = 0.0
+    q3 = quaternion_from_euler(0, 0, robot_position["yaw"])
+    t3.transform.rotation.x = q3[0]
+    t3.transform.rotation.y = q3[1]
+    t3.transform.rotation.z = q3[2]
+    t3.transform.rotation.w = q3[3]
+    br.sendTransform(t3)
 
 
+
+def main():
+    rospy.init_node('dual_lidar_localization', anonymous=True)
+    
+    # 订阅传感器话题
+    rospy.Subscriber('/imu', Imu, read_imu)
+    rospy.Subscriber('/LeftLidar/scan', LaserScan, lidar1_callback)
+    rospy.Subscriber('/RightLidar/scan', LaserScan, lidar2_callback)
+    
+    rate = rospy.Rate(5)  # 10Hz
+    
+    rospy.loginfo("等待接收激光雷达数据...")
+    
+    # 等待接收到雷达数据
+    while (len(lidar1_data) == 0 or len(lidar2_data) == 0) and not rospy.is_shutdown():
+        rospy.sleep(0.1)
+    
+    rospy.loginfo("已接收到雷达数据，开始定位...")
+    
+    while not rospy.is_shutdown():
+        calculate_robot_position()
+        publish_tf()
+        rate.sleep()
+
+if __name__ == '__main__':
+    try:
+        main()
+    except rospy.ROSInterruptException:
+        pass
