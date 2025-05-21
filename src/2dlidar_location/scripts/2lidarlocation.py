@@ -11,10 +11,12 @@ from geometry_msgs.msg import PoseStamped, TransformStamped
 import tf2_ros
 
 # 全局变量定义
-current_angle = 0  # 当前机器人角度
+current_angle = 0  # 当前机器人角度，认定顺时针为正方向
 has_origin = False  # 是否有初始位置
 origin_yaw = 0
 
+# 场地信息
+field = {"length": 15, "width": 8}  # 场地的长和宽
 # 雷达相关配置
 lidar1_data = []  # 第一个雷达的原始数据
 lidar2_data = []  # 第二个雷达的原始数据
@@ -34,7 +36,8 @@ lidar2_to_base = {  #右雷达
     "y": -0.262,   # 雷达2相对于机器人中心的y偏移
     "yaw": 45  # 雷达2相对于机器人中心的角度偏移(弧度)
 }
-
+dis = math.sqrt(lidar1_to_base["x"]**2 + lidar1_to_base["y"]**2)  # 雷达到机器人中心的距离
+angle = math.atan2(lidar1_to_base["y"], lidar1_to_base["x"])  # 雷达相对于机器人中心的角度
 # 机器人位置
 robot_position = {"x": 0.0, "y": 0.0, "yaw": 0.0}
 
@@ -122,8 +125,15 @@ def calculate_robot_position():
     简单的计算机器人位置，还没有考虑机器人自身旋转带来的影响。
     要给初始偏移量乘上自身的yaw角的三角函数，还有robot_x和robot_y在不同自身yaw角的时候，计算的公式也会不同。
     """ 
-    robot_x = get_distance_at_angle(adjusted_angle_left[1],lidar1_data,lidar1_params) - lidar1_to_base["x"]
-    robot_y = get_distance_at_angle(adjusted_angle_left[0],lidar1_data,lidar1_params) - lidar1_to_base["y"]
+    if current_angle >= 0:
+        robot_x = get_distance_at_angle(adjusted_angle_left[1],lidar1_data,lidar1_params) + dis * math.sin(math.radians(current_angle + angle))
+    else:
+        robot_x = field["length"] - get_distance_at_angle(adjusted_angle_right[1],lidar2_data,lidar2_params) + dis * math.sin(math.radians(current_angle + angle))
+    
+    if -90 <= current_angle < 90:
+        robot_y = get_distance_at_angle(adjusted_angle_left[0],lidar1_data,lidar1_params) + dis * math.cos(math.radians(current_angle + angle))
+    else:
+        robot_y = field["width"] - get_distance_at_angle(adjusted_angle_right[0],lidar2_data,lidar2_params) + dis * math.cos(math.radians(current_angle + angle))
     rospy.loginfo(f"robot_x:{robot_x}, robot_y: {robot_y}")
     
 
