@@ -1,285 +1,8 @@
-import numpy as np
 import math
-import matplotlib.pyplot as plt # 导入matplotlib
+import numpy as np
+import matplotlib.pyplot as plt
 
-# calculate_angle_between_vectors 函数 (与之前相同)
-def calculate_angle_between_vectors(v1, v2):
-    """Calculates the angle in degrees between two vectors v1 and v2."""
-    dot_product = np.dot(v1, v2)
-    norm_v1 = np.linalg.norm(v1)
-    norm_v2 = np.linalg.norm(v2)
-    if norm_v1 == 0 or norm_v2 == 0:
-        return 0
-    cos_theta = np.clip(dot_product / (norm_v1 * norm_v2), -1.0, 1.0)
-    angle_rad = np.arccos(cos_theta)
-    return np.degrees(angle_rad)
-
-# detect_corners_from_scan 函数 (与之前相同)
-def detect_corners_from_scan_improved(scan_data,
-                                    window_size=10,
-                                    angle_threshold_min=80,
-                                    angle_threshold_max=100,
-                                    min_dist_between_points=0.05,
-                                    wall_dist_threshold=0.2,
-                                    min_separation_dist=0.5,
-                                    # 新增参数
-                                    consistency_check_range=3,
-                                    max_distance_variation=0.15,
-                                    min_consistent_points=4,
-                                    max_reasonable_distance=3.5):
-    
-    ranges_np = np.array(scan_data['ranges'])
-    angle_min = scan_data['angle_min']
-    angle_increment = scan_data['angle_increment']
-    range_min_sensor = scan_data['range_min']
-    range_max_sensor = scan_data['range_max']
-    num_scan_points = len(ranges_np)
-    
-    # 转换为笛卡尔坐标（保持原有代码）
-    cartesian_points = [None] * num_scan_points
-    for i in range(num_scan_points):
-        r = ranges_np[i]
-        if np.isfinite(r) and r > range_min_sensor and r < range_max_sensor:
-            current_angle = angle_min + i * angle_increment
-            x = r * np.cos(current_angle)
-            y = r * np.sin(current_angle)
-            cartesian_points[i] = np.array([x, y])
-    
-    corners_info = []
-    
-    for i in range(window_size, num_scan_points - window_size):
-        p_curr_idx = i
-        p_prev_idx = i - window_size
-        p_next_idx = i + window_size
-        
-        p_curr_cart = cartesian_points[p_curr_idx]
-        p_prev_cart = cartesian_points[p_prev_idx]
-        p_next_cart = cartesian_points[p_next_idx]
-        r_curr = ranges_np[p_curr_idx]
-        
-        if p_curr_cart is None or p_prev_cart is None or p_next_cart is None:
-            continue
-            
-        if r_curr < wall_dist_threshold:
-            continue
-        
-        # **新增过滤条件1：距离合理性检查**
-        if r_curr > max_reasonable_distance:
-            continue
-            
-        if np.linalg.norm(p_curr_cart - p_prev_cart) < min_dist_between_points or \
-           np.linalg.norm(p_next_cart - p_curr_cart) < min_dist_between_points:
-            continue
-        
-        # **新增过滤条件2：邻近点一致性检查**
-        consistent_readings = 0
-        for j in range(-consistency_check_range, consistency_check_range + 1):
-            check_idx = i + j
-            if (0 <= check_idx < num_scan_points and 
-                np.isfinite(ranges_np[check_idx]) and
-                abs(ranges_np[check_idx] - r_curr) < max_distance_variation):
-                consistent_readings += 1
-        
-        if consistent_readings < min_consistent_points:
-            continue
-        
-        # **新增过滤条件3：局部平滑度检查**
-        local_gradient = []
-        for j in range(-2, 3):
-            if 0 <= i + j < num_scan_points and np.isfinite(ranges_np[i + j]):
-                local_gradient.append(ranges_np[i + j])
-        
-        if len(local_gradient) >= 3:
-            gradient_variation = np.std(local_gradient)
-            if gradient_variation > 0.3:  # 如果局部变化太大，可能是噪声
-                continue
-        
-        vec1 = p_curr_cart - p_prev_cart
-        vec2 = p_next_cart - p_curr_cart
-        
-        if np.linalg.norm(vec1) < 1e-6 or np.linalg.norm(vec2) < 1e-6:
-            continue
-        
-        turning_angle = calculate_angle_between_vectors(vec1, vec2)
-        
-        if angle_threshold_min <= turning_angle <= angle_threshold_max:
-            cross_product_z = vec1[0] * vec2[1] - vec1[1] * vec2[0]
-            if cross_product_z > 0:
-                # **新增过滤条件4：向量长度合理性检查**
-                vec1_length = np.linalg.norm(vec1)
-                vec2_length = np.linalg.norm(vec2)
-                length_ratio = max(vec1_length, vec2_length) / min(vec1_length, vec2_length)
-                
-                if length_ratio > 3.0:  # 如果两个向量长度差异太大，可能不是真正的角落
-                    continue
-                
-                internal_angle_approx = 180.0 - turning_angle
-                corners_info.append({
-                    'original_index': p_curr_idx,
-                    'x': p_curr_cart[0],
-                    'y': p_curr_cart[1],
-                    'range_at_corner': r_curr,
-                    'turning_angle_deg': turning_angle,
-                    'approx_internal_angle_deg': internal_angle_approx,
-                    'prev_point_index': p_prev_idx,
-                    'next_point_index': p_next_idx,
-                    'consistency_score': consistent_readings,  # 新增评分
-                    'vector_length_ratio': length_ratio,       # 新增评分
-                })
-    
-    if not corners_info:
-        return []
-    
-    # 保持原有的分离距离过滤逻辑
-    corners_info.sort(key=lambda c: c['original_index'])
-    filtered_corners = []
-    
-    if corners_info:
-        last_accepted_corner = corners_info[0]
-        filtered_corners.append(last_accepted_corner)
-        
-        for i in range(1, len(corners_info)):
-            current_potential_corner = corners_info[i]
-            dist_to_last_accepted = np.sqrt(
-                (current_potential_corner['x'] - last_accepted_corner['x'])**2 +
-                (current_potential_corner['y'] - last_accepted_corner['y'])**2
-            )
-            
-            if dist_to_last_accepted > min_separation_dist:
-                filtered_corners.append(current_potential_corner)
-                last_accepted_corner = current_potential_corner
-            else:
-                # **改进的选择逻辑：综合考虑多个因素**
-                current_score = (
-                    abs(current_potential_corner['approx_internal_angle_deg'] - 90.0) * (-1) +  # 角度越接近90度越好
-                    current_potential_corner['consistency_score'] * 2 +                        # 一致性得分
-                    current_potential_corner['vector_length_ratio'] * (-1)                     # 长度比越小越好
-                )
-                
-                last_score = (
-                    abs(last_accepted_corner['approx_internal_angle_deg'] - 90.0) * (-1) +
-                    last_accepted_corner['consistency_score'] * 2 +
-                    last_accepted_corner['vector_length_ratio'] * (-1)
-                )
-                
-                if current_score > last_score:
-                    filtered_corners[-1] = current_potential_corner
-                    last_accepted_corner = current_potential_corner
-    
-    return filtered_corners
-def additional_corner_filtering(corners_list, scan_data):
-    """
-    对检测到的角落进行额外的过滤
-    """
-    if not corners_list:
-        return []
-    
-    filtered_corners = []
-    ranges_np = np.array(scan_data['ranges'])
-    
-    for corner in corners_list:
-        # 过滤条件1：检查角落周围的扫描质量
-        idx = corner['original_index']
-        valid_nearby_points = 0
-        
-        for j in range(-5, 6):  # 检查前后5个点
-            check_idx = idx + j
-            if (0 <= check_idx < len(ranges_np) and 
-                np.isfinite(ranges_np[check_idx]) and
-                ranges_np[check_idx] > 0.1):
-                valid_nearby_points += 1
-        
-        if valid_nearby_points < 8:  # 至少需要8个有效点
-            print(f"过滤角落 {corner['original_index']}: 周围有效点不足")
-            continue
-        
-        # 过滤条件2：检查是否在合理的室内环境范围内
-        distance = corner['range_at_corner']
-        if distance < 0.3 or distance > 4.0:  # 室内环境的合理距离范围
-            print(f"过滤角落 {corner['original_index']}: 距离不合理 ({distance:.2f}m)")
-            continue
-        
-        # 过滤条件3：检查角度是否足够接近90度
-        internal_angle = corner['approx_internal_angle_deg']
-        if abs(internal_angle - 90.0) > 5.0:  # 允许5度误差
-            print(f"过滤角落 {corner['original_index']}: 角度偏差过大 ({internal_angle:.1f}°)")
-            continue
-        
-        # 过滤条件4：检查是否与其他角落形成合理的几何关系
-        geometry_valid = True
-        for other_corner in filtered_corners:
-            distance_between = np.sqrt(
-                (corner['x'] - other_corner['x'])**2 + 
-                (corner['y'] - other_corner['y'])**2
-            )
-            
-            # 角落之间距离不能太近也不能太远
-            if distance_between < 0.8 or distance_between > 6.0:
-                geometry_valid = False
-                break
-        
-        if not geometry_valid:
-            print(f"过滤角落 {corner['original_index']}: 几何关系不合理")
-            continue
-        
-        # 通过所有过滤条件
-        filtered_corners.append(corner)
-    
-    return filtered_corners
-
-# --- 新增的可视化函数 ---
-def visualize_scan_and_corners(scan_data, detected_corners_list):
-    """
-    使用 Matplotlib 可视化LIDAR扫描数据和检测到的角落。
-    """
-    ranges_vis = np.array(scan_data['ranges'])
-    angle_min_vis = scan_data['angle_min']
-    angle_increment_vis = scan_data['angle_increment']
-    
-    # 转换所有有效的扫描点为笛卡尔坐标用于绘图
-    scan_points_x = []
-    scan_points_y = []
-    for i, r_val in enumerate(ranges_vis):
-        # 使用传感器的 range_min 和 range_max 作为基础的有效性判断
-        if np.isfinite(r_val) and r_val > scan_data['range_min'] and r_val < scan_data['range_max']:
-            current_angle = angle_min_vis + i * angle_increment_vis
-            x_coord = r_val * np.cos(current_angle)
-            y_coord = r_val * np.sin(current_angle)
-            scan_points_x.append(x_coord)
-            scan_points_y.append(y_coord)
-
-    # 提取检测到的角落的坐标
-    corner_points_x = [c['x'] for c in detected_corners_list]
-    corner_points_y = [c['y'] for c in detected_corners_list]
-
-    plt.figure(figsize=(12, 12)) # 设置图像大小
-    
-    # 绘制所有扫描点
-    plt.scatter(scan_points_x, scan_points_y, s=5, c='blue', label='扫描点 (Scan Points)')
-    
-    # 绘制检测到的角落
-    if corner_points_x: # 只有在检测到角落时才绘制
-        plt.scatter(corner_points_x, corner_points_y, s=80, c='red', marker='X', label='检测到的角落 (Detected Corners)')
-    
-    # 绘制机器人（LIDAR）的位置
-    plt.scatter(0, 0, s=100, c='green', marker='P', label='机器人/LIDAR (Robot/LIDAR)')
-    
-    # 为每个检测到的角落添加编号文本
-    for idx, corner in enumerate(detected_corners_list):
-        plt.text(corner['x'] + 0.1, corner['y'] + 0.1, str(idx+1), color="magenta", fontsize=10)
-
-
-    plt.xlabel("X 坐标 (米)")
-    plt.ylabel("Y 坐标 (米)")
-    plt.title("LIDAR扫描数据及检测到的角落")
-    plt.legend() # 显示图例
-    plt.grid(True) # 显示网格
-    plt.axis('equal') # 保持X,Y轴等比例，避免图像变形
-    plt.show() # 显示图像
-
-
-
-# --- 示例数据 (使用你之前提供的数据结构) ---
+# 这是你提供的雷达扫描数据 (保持不变)
 scan_data_from_prompt = {
     "header": {
         "seq": 2288,
@@ -426,46 +149,192 @@ scan_data_from_prompt = {
         0.8209999799728394, 0.8209999799728394, 0.8169999718666077, 0.8220000267028809, 
         0.8209999799728394, 0.8199999928474426, 0.8190000057220459, math.inf
     ],
-    "intensities": [0.0] * 529 # 假设与ranges等长，且内容不影响此处的角落检测
+    "intensities": [0.0] * 529
 }
 
-# --- 可调参数 ---
-WINDOW = 25
-ANGLE_THRESH_MIN = 87
-ANGLE_THRESH_MAX = 93
-MIN_DIST_VECTORS = 0.3
-WALL_DIST_THRESH = 0.5
-MIN_CORNER_SEP = 1.0
+def is_segment_continuous(segment_points, max_allowed_gap):
+    """
+    检查一个线段内的点是否连续。
+    参数:
+    - segment_points (list): 代表线段的点列表 [(x1,y1), (x2,y2), ...]。
+    - max_allowed_gap (float): 相邻点之间的最大允许距离。
+    返回:
+    - bool: 如果所有相邻点间距都小于等于阈值，则为True。
+    """
+    if len(segment_points) < 2:
+        # 如果只有一个点或没有点，根据定义可以认为是连续的，或者不满足形成“臂”的条件
+        # 在我们的用法中，臂至少包含 p_curr 和 p_prev/p_next，所以至少2个点
+        return True 
+    for k in range(len(segment_points) - 1):
+        p1 = np.array(segment_points[k])
+        p2 = np.array(segment_points[k+1])
+        if np.linalg.norm(p1 - p2) > max_allowed_gap:
+            return False # 发现一个过大的间隙
+    return True
 
-# 调用角落检测函数
-detected_corners = detect_corners_from_scan_improved(
+def detect_corners(scan_data, 
+                   skip_points=15, 
+                   angle_tolerance_deg=15.0, 
+                   min_segment_length=0.2,
+                   max_valid_range=5.0,
+                   max_internal_gap_in_arm=0.1): # 新增参数：臂内最大允许间隙
+    ranges = scan_data["ranges"]
+    angle_min = scan_data["angle_min"]
+    angle_increment = scan_data["angle_increment"]
+
+    cartesian_points = []
+    point_original_indices = [] 
+
+    for i, r in enumerate(ranges):
+        if r == math.inf or r <= 0.01 or r > max_valid_range:
+            continue
+        
+        angle = angle_min + i * angle_increment
+        x = r * math.cos(angle)
+        y = r * math.sin(angle)
+        cartesian_points.append((x, y))
+        point_original_indices.append(i)
+
+    num_valid_points = len(cartesian_points)
+    if num_valid_points < 2 * skip_points + 1: # 确保有足够的点形成 p_prev, p_curr, p_next
+        # print(f"有效点数量 ({num_valid_points}) 不足以进行拐角检测 (需要至少 {2*skip_points+1} 个点)。")
+        return cartesian_points, [] 
+
+    potential_corners = []
+
+    for i in range(skip_points, num_valid_points - skip_points):
+        p_curr = cartesian_points[i]
+        # p_prev 和 p_next 用于定义臂的方向和大致长度
+        # p_prev_point = cartesian_points[i - skip_points] 
+        # p_next_point = cartesian_points[i + skip_points]
+
+        # --- 新增：臂连续性检查 ---
+        # 臂1: 从 cartesian_points[i - skip_points] 到 p_curr
+        arm1_segment_points = [cartesian_points[k] for k in range(i - skip_points, i + 1)] # 包括 p_curr
+        if not is_segment_continuous(arm1_segment_points, max_internal_gap_in_arm):
+            continue # 臂1不连续，跳过此潜在拐角
+
+        # 臂2: 从 p_curr 到 cartesian_points[i + skip_points]
+        arm2_segment_points = [cartesian_points[k] for k in range(i, i + skip_points + 1)] # 包括 p_curr
+        if not is_segment_continuous(arm2_segment_points, max_internal_gap_in_arm):
+            continue # 臂2不连续，跳过此潜在拐角
+        # --- 连续性检查结束 ---
+
+        # 使用Numpy数组进行向量运算
+        np_p_curr = np.array(p_curr)
+        np_p_prev = np.array(cartesian_points[i - skip_points]) # 这是臂的远端点
+        np_p_next = np.array(cartesian_points[i + skip_points]) # 这是另一个臂的远端点
+
+        vec1 = np_p_prev - np_p_curr 
+        vec2 = np_p_next - np_p_curr
+
+        len_vec1 = np.linalg.norm(vec1)
+        len_vec2 = np.linalg.norm(vec2)
+
+        if len_vec1 < min_segment_length or len_vec2 < min_segment_length:
+            continue # 臂的整体长度不足
+        
+        dot_product = np.dot(vec1, vec2)
+        # 避免除零错误
+        if len_vec1 * len_vec2 < 1e-9: # 防止分母过小
+            continue
+            
+        cos_angle_val = dot_product / (len_vec1 * len_vec2)
+        cos_angle_val = np.clip(cos_angle_val, -1.0, 1.0)
+        
+        angle_rad = math.acos(cos_angle_val)
+        angle_deg = math.degrees(angle_rad)
+
+        if abs(angle_deg - 90.0) < angle_tolerance_deg:
+            potential_corners.append({
+                "coords": p_curr, # 使用原始tuple格式的坐标
+                "original_scan_index": point_original_indices[i],
+                "angle_deg": angle_deg,
+                "deviation_from_90": abs(angle_deg - 90.0)
+            })
+    
+    potential_corners.sort(key=lambda c: c["deviation_from_90"])
+    
+    return cartesian_points, potential_corners
+
+def apply_nms(sorted_corners, distance_threshold):
+    if not sorted_corners:
+        return []
+    final_corners = []
+    final_corners.append(sorted_corners[0])
+    for i in range(1, len(sorted_corners)):
+        current_corner = sorted_corners[i]
+        is_far_enough = True
+        for accepted_corner in final_corners:
+            dist = np.linalg.norm(np.array(current_corner['coords']) - np.array(accepted_corner['coords']))
+            if dist < distance_threshold:
+                is_far_enough = False
+                break
+        if is_far_enough:
+            final_corners.append(current_corner)
+    return final_corners
+
+def visualize_scan_and_corners(all_cartesian_points, detected_corners_list):
+    plt.figure(figsize=(10, 10))
+    if all_cartesian_points:
+        points_x = [p[0] for p in all_cartesian_points]
+        points_y = [p[1] for p in all_cartesian_points]
+        plt.scatter(points_x, points_y, s=5, color='lightgray', label='点云数据') # 改为浅灰色
+    
+    if detected_corners_list:
+        corners_x = [c['coords'][0] for c in detected_corners_list]
+        corners_y = [c['coords'][1] for c in detected_corners_list]
+        plt.scatter(corners_x, corners_y, s=120, color='red', marker='X', edgecolors='black', linewidths=0.5, label=f'检测到的拐角 ({len(detected_corners_list)}个)') # 增大标记并加描边
+        
+        for idx, corner in enumerate(detected_corners_list):
+            plt.text(corner['coords'][0] + 0.06, corner['coords'][1] + 0.06, # 微调文本位置
+                     f"C{idx+1}\n{corner['angle_deg']:.0f}°", fontsize=8, color='darkblue', weight='bold') # 调整字体
+
+    plt.title('雷达点云与拐角检测结果 (臂连续性检查 + NMS后)')
+    plt.xlabel('X 坐标 (米)')
+    plt.ylabel('Y 坐标 (米)')
+    plt.axhline(0, color='black', linewidth=0.5)
+    plt.axvline(0, color='black', linewidth=0.5)
+    plt.grid(True, linestyle=':', alpha=0.6) # 调整网格样式
+    plt.axis('equal') 
+    plt.legend()
+    plt.show()
+
+# --- 执行检测和可视化 ---
+
+# 1. 初始检测参数调整
+#    - skip_points: 代表构成每个臂的点数。如果希望臂更“坚实”，应确保此值较大（例如10-20）。
+#    - angle_tolerance_deg: 角度容差，可以适当收紧。
+#    - min_segment_length: 臂的最小总长度。
+#    - max_internal_gap_in_arm: 新参数！臂内点之间的最大允许间隙。
+#      例如，如果雷达点在墙面上通常相距几厘米，那么此值可以设为0.05到0.15米（5到15厘米）。
+#      如果设得太小，即使是好墙面上的正常点间距也可能导致过滤。
+
+initial_filtered_points, initial_corners = detect_corners(
     scan_data_from_prompt,
-    window_size=25,                    # 增大窗口
-    angle_threshold_min=87,            # 更严格的角度范围
-    angle_threshold_max=93,
-    min_dist_between_points=0.3,       # 增大最小距离
-    wall_dist_threshold=0.4,           # 提高墙面距离阈值
-    min_separation_dist=1.0,           # 增大分离距离
-    consistency_check_range=4,         # 检查前后4个点
-    max_distance_variation=0.12,       # 允许12cm的距离变化
-    min_consistent_points=6,           # 至少需要6个一致的点
-    max_reasonable_distance=3.2        # 最大合理距离3.2米
+    skip_points=15,                 # 臂由15个点构成 (点数较多)
+    angle_tolerance_deg=12.0,       # 更严格的角度容差 (例如10-15度)
+    min_segment_length=0.25,        # 臂的最小长度 (例如0.25米)
+    max_valid_range=5.0,
+    max_internal_gap_in_arm=0.1    # 臂内最大点间距 (例如0.15米, 即15厘米)
 )
 
-# 进一步过滤
-final_corners = additional_corner_filtering(detected_corners, scan_data_from_prompt)
+print(f"经过臂连续性检查后，初始检测到 {len(initial_corners)} 个潜在拐角。")
 
-print(f"初步检测到 {len(detected_corners)} 个角落")
-print(f"最终过滤后 {len(final_corners)} 个角落:")
+# 2. 应用非极大值抑制 (NMS)
+nms_distance_threshold = 0.35 # NMS距离阈值 (例如0.35米)
+final_corners = apply_nms(initial_corners, nms_distance_threshold)
 
-for i, corner in enumerate(final_corners):
-    print(f"  角落 {i+1}:")
-    print(f"    坐标 (x, y): ({corner['x']:.2f}, {corner['y']:.2f}) m")
-    print(f"    距离: {corner['range_at_corner']:.2f} m")
-    print(f"    内角: {corner['approx_internal_angle_deg']:.1f}°")
-    if 'consistency_score' in corner:
-        print(f"    一致性得分: {corner['consistency_score']}")
-    print("-" * 20)
+if final_corners:
+    print(f"经过NMS处理后，保留 {len(final_corners)} 个拐角。✅")
+    for i, corner in enumerate(final_corners):
+        print(f"--- 拐角 {i+1} ---")
+        print(f"  坐标 (x, y): ({corner['coords'][0]:.3f}, {corner['coords'][1]:.3f}) 米")
+        print(f"  检测到的角度: {corner['angle_deg']:.2f} 度")
+        print(f"  与90度的偏差: {corner['deviation_from_90']:.2f} 度")
+        print(f"  该点在原始扫描数据中的索引: {corner['original_scan_index']}")
+else:
+    print("未能检测到符合条件的90度拐角，或所有检测到的拐角都被NMS过滤掉了。ℹ️")
 
-# 可视化最终结果
-visualize_scan_and_corners(scan_data_from_prompt, final_corners)
+# 3. 可视化最终结果
+visualize_scan_and_corners(initial_filtered_points, final_corners)
