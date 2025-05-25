@@ -18,7 +18,7 @@ origin_yaw = 0
 
 # 场地信息
 field = {"length": 7.5, "width": 8}  # 场地的长和宽
-blankt = {"x":field["width"]/2, "y":field["length"]-(1.2+0.15+0.45/2)} #球框的世界坐标
+blankt = {"x":field["width"]/2, "y":field["length"]-(0.6+0.15+0.45/2)} #球框的世界坐标
 # 雷达相关配置
 lidar1_data = []  # 第一个雷达的原始数据
 lidar2_data = []  # 第二个雷达的原始数据
