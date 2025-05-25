@@ -15,8 +15,10 @@ current_angle = 0  # 当前机器人角度，认定顺时针为正方向
 has_origin = False  # 是否有初始位置
 origin_yaw = 0
 
+
 # 场地信息
-field = {"length": 15, "width": 8}  # 场地的长和宽
+field = {"length": 7.5, "width": 8}  # 场地的长和宽
+blankt = {"x":field["width"]/2, "y":field["length"]-(1.2+0.15+0.45/2)} #球框的世界坐标
 # 雷达相关配置
 lidar1_data = []  # 第一个雷达的原始数据
 lidar2_data = []  # 第二个雷达的原始数据
@@ -37,7 +39,7 @@ lidar2_to_base = {  #右雷达
     "yaw": -45  # 雷达2相对于机器人中心的角度偏移(弧度)
 }
 dis = math.sqrt(lidar1_to_base["x"]**2 + lidar1_to_base["y"]**2)  # 雷达到机器人中心的距离
-angle = math.atan2(lidar1_to_base["y"], lidar1_to_base["x"])  # 雷达相对于机器人中心的角度
+angle = math.degrees(math.atan2(-lidar1_to_base["x"], -lidar1_to_base["y"]))  # 雷达相对于机器人中心的角度
 # 机器人位置
 robot_position = {"x": 0.0, "y": 0.0, "yaw": 0.0}
 
@@ -54,7 +56,7 @@ def read_imu(msg: Imu):
     else:
         # 处理角度回绕问题，保持角度连续性
         delta_yaw = normalize_angle(yaw - origin_yaw)
-        current_angle = math.degrees(delta_yaw)
+        current_angle = -math.degrees(delta_yaw)
         robot_position["yaw"] = current_angle  # 存储弧度值
 
 def normalize_angle(angle):
@@ -114,9 +116,9 @@ def calculate_robot_position():
     lidar2_distances = [get_distance_at_angle(angle, lidar2_data, lidar2_params) for angle in angles]
     
     origin_angle_left = [angle - lidar1_to_base["yaw"] for angle in angles]
-    adjusted_angle_left = [(angle + current_angle) % 360 for angle in origin_angle_left]
+    adjusted_angle_left = [(angle - current_angle) % 360 for angle in origin_angle_left]
     origin_angle_right = [angle - lidar2_to_base["yaw"] for angle in angles]
-    adjusted_angle_right = [(angle + current_angle) % 360 for angle in origin_angle_right]
+    adjusted_angle_right = [(angle - current_angle) % 360 for angle in origin_angle_right]
     # adjusted_angle_left中能用到的只有左方和后方，即index为0和1的角度值
     # adjusted_angle_right中能用的只有后方和右方，即index为0和3的角度值
     #rospy.loginfo(f"Adjusted angles: {origin_adjust_angle}")
@@ -125,9 +127,48 @@ def calculate_robot_position():
     简单的计算机器人位置，还没有考虑机器人自身旋转带来的影响。
     要给初始偏移量乘上自身的yaw角的三角函数，还有robot_x和robot_y在不同自身yaw角的时候，计算的公式也会不同。
     """ 
-    # if current_angle >= 0:
-    #     robot_x = get_distance_at_angle(adjusted_angle_left[1],lidar1_data,lidar1_params) + dis * math.sin(math.radians(current_angle + angle))
-    # else:
+    # 计算左雷达（左侧和后方）与机器人中心的x坐标
+    delta_x_lld = dis * math.sin(math.radians(angle + current_angle))
+    direct_x_lld = get_distance_at_angle(adjusted_angle_left[1], lidar1_data, lidar1_params)
+    robot_x_lld = direct_x_lld + delta_x_lld
+
+    # 计算右雷达（右侧和后方）与机器人中心的x坐标
+    delta_x_rld = dis * math.sin(math.radians(angle - current_angle))
+    direct_x_rld = get_distance_at_angle(adjusted_angle_right[3], lidar2_data, lidar2_params)
+    robot_x_rld = direct_x_rld + delta_x_rld
+
+    # 计算左雷达后方与机器人中心的y坐标
+    delta_y_lld = dis * math.cos(math.radians(angle + current_angle))
+    direct_y_lld = get_distance_at_angle(adjusted_angle_left[0], lidar1_data, lidar1_params)
+    robot_y_lld = direct_y_lld + delta_y_lld
+
+    # 计算右雷达后方与机器人中心的y坐标
+    delta_y_rld = dis * math.cos(math.radians(angle - current_angle))
+    direct_y_rld = get_distance_at_angle(adjusted_angle_right[0], lidar2_data, lidar2_params)
+    robot_y_rld = direct_y_rld + delta_y_rld
+
+    print(f"[角度] current_angle: {current_angle:.2f}°， angle: {angle:.2f}°")
+    print(f"[左雷达] direct_x_lld: {direct_x_lld:.5f}, delta_x_lld: {delta_x_lld:.5f}, robot_x_lld: {robot_x_lld:.5f}")
+    print(f"[右雷达] direct_x_rld: {direct_x_rld:.5f}, delta_x_rld: {delta_x_rld:.5f}, robot_x_rld: {robot_x_rld:.5f}")
+    print(f"[左雷达] direct_y_lld: {direct_y_lld:.5f}, delta_y_lld: {delta_y_lld:.5f}, robot_y_lld: {robot_y_lld:.5f}")
+    print(f"[右雷达] direct_y_rld: {direct_y_rld:.5f}, delta_y_rld: {delta_y_rld:.5f}, robot_y_rld: {robot_y_rld:.5f}")
+
+    # 计算车辆转角与车辆坐标
+    #左雷达结果
+    #turn_angle_left = math.atan2((blankt["x"]-robot_x_lld),(blankt["y"]-robot_y_lld))  
+    abosolute_left_lidar_x = robot_x_lld
+    abosolute_left_lidar_y = robot_y_lld
+    abosolute_left_distance = math.sqrt((blankt["x"]-abosolute_left_lidar_x)**2+(blankt["y"]-abosolute_left_lidar_y)**2)
+    turn_angle_left = math.atan2((blankt["x"]-abosolute_left_lidar_x),(blankt["y"]-abosolute_left_lidar_y))
+    print(f"[左雷达绝对] turn_angle_left: {turn_angle_left:.5f}, abosolute_left_lidar_x: {abosolute_left_lidar_x:.5f}, robot_y_rld: {abosolute_left_lidar_y:.5f}, abosolute_left_distance:{abosolute_left_distance:.5f}")
+    
+    abosolute_right_lidar_x = field["width"] - robot_x_rld
+    abosolute_right_lidar_y = robot_y_rld
+    abosolute_right_distance = math.sqrt((blankt["x"]-abosolute_right_lidar_x)**2+(blankt["y"]-abosolute_right_lidar_y)**2)
+    turn_angle_right = math.atan2((blankt["x"]-abosolute_right_lidar_x),(blankt["y"]-abosolute_right_lidar_y))
+    print(f"[右雷达绝对] turn_angle_right: {turn_angle_right:.5f}, abosolute_right_lidar_x: {abosolute_right_lidar_x:.5f}, abosolute_right_lidar_y: {abosolute_right_lidar_y:.5f}, abosolute_right_distance:{abosolute_right_distance:.5f}")
+
+
     #     robot_x = field["length"] - get_distance_at_angle(adjusted_angle_right[1],lidar2_data,lidar2_params) + dis * math.sin(math.radians(current_angle + angle))
     
     # if -90 <= current_angle < 90:
@@ -138,12 +179,11 @@ def calculate_robot_position():
     
 
     #rospy.loginfo(f"LeftLidar distances: {lidar1_distances}")
-    rospy.loginfo(
-    "RLd: {:>8.2f} {:>8.2f} {:>8.2f} {:>8.2f}".format(
-        *lidar2_distances
-    )
-)
-
+#     rospy.loginfo(
+#     "RLd: {:>8.2f} {:>8.2f} {:>8.2f} {:>8.2f}".format(
+#         *lidar2_distances
+#     )
+# )
     
 
 def publish_tf():
