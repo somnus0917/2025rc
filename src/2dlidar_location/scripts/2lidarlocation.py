@@ -152,7 +152,7 @@ def calculate_robot_position():
     robot_y_rld = direct_y_rld + delta_y_rld
 
     # 计算左雷达 (右侧)与机器人中心的x坐标
-    delta_x_lrd = dis * math.sin(math.radians(angle - current_angle))
+    delta_x_lrd = dis * math.sin(math.radians(angle + current_angle))
     direct_x_lrd = get_distance_at_angle(adjusted_angle_left[3], lidar1_data, lidar1_params)
     robot_x_lrd = direct_x_lrd + delta_x_lrd
 
@@ -162,7 +162,7 @@ def calculate_robot_position():
     robot_x_rrd = direct_x_rrd + delta_x_rrd
 
 
-
+    print(f"Mode: {mode}")
     print(f"[角度] current_angle: {current_angle:.2f}°， angle: {angle:.2f}°")
     if current_angle>math.pi/6:
         mode = 2
