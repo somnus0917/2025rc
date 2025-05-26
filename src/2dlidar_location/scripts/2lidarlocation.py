@@ -14,6 +14,7 @@ import tf2_ros
 current_angle = 0  # 当前机器人角度，认定顺时针为正方向
 has_origin = False  # 是否有初始位置
 origin_yaw = 0
+mode = 0 #定义全局模式 0-初始 1-平转 2-左转 3-右转
 
 
 # 场地信息
@@ -122,48 +123,92 @@ def calculate_robot_position():
     # adjusted_angle_left中能用到的只有左方和后方，即index为0和1的角度值
     # adjusted_angle_right中能用的只有后方和右方，即index为0和3的角度值
     #rospy.loginfo(f"Adjusted angles: {origin_adjust_angle}")
+    '''
+    说明更新:根据转角不同，两个雷达均可获取0-1-3index的角度值
+    '''
 
     """
     简单的计算机器人位置，还没有考虑机器人自身旋转带来的影响。
     要给初始偏移量乘上自身的yaw角的三角函数，还有robot_x和robot_y在不同自身yaw角的时候，计算的公式也会不同。
     """ 
-    # 计算左雷达（左侧和后方）与机器人中心的x坐标
+    # 计算左雷达（左侧）与机器人中心的x坐标
     delta_x_lld = dis * math.sin(math.radians(angle + current_angle))
     direct_x_lld = get_distance_at_angle(adjusted_angle_left[1], lidar1_data, lidar1_params)
     robot_x_lld = direct_x_lld + delta_x_lld
 
-    # 计算右雷达（右侧和后方）与机器人中心的x坐标
+    # 计算右雷达（右侧）与机器人中心的x坐标
     delta_x_rld = dis * math.sin(math.radians(angle - current_angle))
     direct_x_rld = get_distance_at_angle(adjusted_angle_right[3], lidar2_data, lidar2_params)
     robot_x_rld = direct_x_rld + delta_x_rld
 
-    # 计算左雷达后方与机器人中心的y坐标
+    # 计算左雷达(后方)与机器人中心的y坐标
     delta_y_lld = dis * math.cos(math.radians(angle + current_angle))
     direct_y_lld = get_distance_at_angle(adjusted_angle_left[0], lidar1_data, lidar1_params)
     robot_y_lld = direct_y_lld + delta_y_lld
 
-    # 计算右雷达后方与机器人中心的y坐标
+    # 计算右雷达(后方)与机器人中心的y坐标
     delta_y_rld = dis * math.cos(math.radians(angle - current_angle))
     direct_y_rld = get_distance_at_angle(adjusted_angle_right[0], lidar2_data, lidar2_params)
     robot_y_rld = direct_y_rld + delta_y_rld
 
+    # 计算左雷达 (右侧)与机器人中心的x坐标
+    delta_x_lrd = dis * math.sin(math.radians(angle - current_angle))
+    direct_x_lrd = get_distance_at_angle(adjusted_angle_left[3], lidar1_data, lidar1_params)
+    robot_x_lrd = direct_x_lrd + delta_x_lrd
+
+    # 计算右雷达 (左侧)与机器人中心的x坐标
+    delta_x_rrd = dis * math.sin(math.radians(angle + current_angle))
+    direct_x_rrd = get_distance_at_angle(adjusted_angle_right[1], lidar2_data, lidar2_params)
+    robot_x_rrd = direct_x_rrd + delta_x_rrd
+
+
+
     print(f"[角度] current_angle: {current_angle:.2f}°， angle: {angle:.2f}°")
-    print(f"[左雷达] direct_x_lld: {direct_x_lld:.5f}, delta_x_lld: {delta_x_lld:.5f}, robot_x_lld: {robot_x_lld:.5f}")
-    print(f"[右雷达] direct_x_rld: {direct_x_rld:.5f}, delta_x_rld: {delta_x_rld:.5f}, robot_x_rld: {robot_x_rld:.5f}")
-    print(f"[左雷达] direct_y_lld: {direct_y_lld:.5f}, delta_y_lld: {delta_y_lld:.5f}, robot_y_lld: {robot_y_lld:.5f}")
-    print(f"[右雷达] direct_y_rld: {direct_y_rld:.5f}, delta_y_rld: {delta_y_rld:.5f}, robot_y_rld: {robot_y_rld:.5f}")
+    if current_angle>math.pi/6:
+        mode = 2
+    elif current_angle<-math.pi/6:
+        mode = 3
+    else:
+        mode = 1
+    if mode == 1:
+        print(f"[左雷达] direct_x_lld: {direct_x_lld:.5f}, delta_x_lld: {delta_x_lld:.5f}, robot_x_lld: {robot_x_lld:.5f}")
+        print(f"[右雷达] direct_x_rld: {direct_x_rld:.5f}, delta_x_rld: {delta_x_rld:.5f}, robot_x_rld: {robot_x_rld:.5f}")
+        print(f"[左雷达] direct_y_lld: {direct_y_lld:.5f}, delta_y_lld: {delta_y_lld:.5f}, robot_y_lld: {robot_y_lld:.5f}")
+        print(f"[右雷达] direct_y_rld: {direct_y_rld:.5f}, delta_y_rld: {delta_y_rld:.5f}, robot_y_rld: {robot_y_rld:.5f}")
+        lx = robot_x_lld
+        rx = field["width"]-robot_x_rld
+        ly = robot_y_lld
+        ry = robot_y_rld
+    elif mode == 2:
+        print(f"[左雷达] direct_x_lld: {direct_x_lld:.5f}, delta_x_lld: {delta_x_lld:.5f}, robot_x_lld: {robot_x_lld:.5f}")
+        print(f"[右雷达] direct_x_rrd: {direct_x_rrd:.5f}, delta_x_rrd: {delta_x_rrd:.5f}, robot_x_rrd: {robot_x_rrd:.5f}")
+        print(f"[左雷达] direct_y_lld: {direct_y_lld:.5f}, delta_y_lld: {delta_y_lld:.5f}, robot_y_lld: {robot_y_lld:.5f}")
+        print(f"[右雷达] direct_y_rld: {direct_y_rld:.5f}, delta_y_rld: {delta_y_rld:.5f}, robot_y_rld: {robot_y_rld:.5f}")
+        lx = robot_x_lld
+        rx = robot_x_rrd
+        ly = robot_y_lld
+        ry = robot_y_rld
+    elif mode == 3:
+        print(f"[左雷达] direct_x_lrd: {direct_x_lrd:.5f}, delta_x_lrd: {delta_x_lrd:.5f}, robot_x_lrd: {robot_x_lrd:.5f}")
+        print(f"[右雷达] direct_x_rld: {direct_x_rld:.5f}, delta_x_rld: {delta_x_rld:.5f}, robot_x_rld: {robot_x_rld:.5f}")
+        print(f"[左雷达] direct_y_lld: {direct_y_lld:.5f}, delta_y_lld: {delta_y_lld:.5f}, robot_y_lld: {robot_y_lld:.5f}")
+        print(f"[右雷达] direct_y_rld: {direct_y_rld:.5f}, delta_y_rld: {delta_y_rld:.5f}, robot_y_rld: {robot_y_rld:.5f}")
+        lx = field["width"]-robot_x_lrd
+        rx = field["width"]-robot_x_rld
+        ly = robot_y_lld
+        ry = robot_y_rld
 
     # 计算车辆转角与车辆坐标
     #左雷达结果
     #turn_angle_left = math.atan2((blankt["x"]-robot_x_lld),(blankt["y"]-robot_y_lld))  
-    abosolute_left_lidar_x = robot_x_lld
-    abosolute_left_lidar_y = robot_y_lld
+    abosolute_left_lidar_x = lx
+    abosolute_left_lidar_y = ly
     abosolute_left_distance = math.sqrt((blankt["x"]-abosolute_left_lidar_x)**2+(blankt["y"]-abosolute_left_lidar_y)**2)
     turn_angle_left = math.atan2((blankt["x"]-abosolute_left_lidar_x),(blankt["y"]-abosolute_left_lidar_y))
-    print(f"[左雷达绝对] turn_angle_left: {turn_angle_left:.5f}, abosolute_left_lidar_x: {abosolute_left_lidar_x:.5f}, robot_y_rld: {abosolute_left_lidar_y:.5f}, abosolute_left_distance:{abosolute_left_distance:.5f}")
+    print(f"[左雷达绝对] turn_angle_left: {turn_angle_left:.5f}, abosolute_left_lidar_x: {abosolute_left_lidar_x:.5f}, abosolute_left_lidar_y: {abosolute_left_lidar_y:.5f}, abosolute_left_distance:{abosolute_left_distance:.5f}")
     
-    abosolute_right_lidar_x = field["width"] - robot_x_rld
-    abosolute_right_lidar_y = robot_y_rld
+    abosolute_right_lidar_x = rx
+    abosolute_right_lidar_y = ry
     abosolute_right_distance = math.sqrt((blankt["x"]-abosolute_right_lidar_x)**2+(blankt["y"]-abosolute_right_lidar_y)**2)
     turn_angle_right = math.atan2((blankt["x"]-abosolute_right_lidar_x),(blankt["y"]-abosolute_right_lidar_y))
     print(f"[右雷达绝对] turn_angle_right: {turn_angle_right:.5f}, abosolute_right_lidar_x: {abosolute_right_lidar_x:.5f}, abosolute_right_lidar_y: {abosolute_right_lidar_y:.5f}, abosolute_right_distance:{abosolute_right_distance:.5f}")
