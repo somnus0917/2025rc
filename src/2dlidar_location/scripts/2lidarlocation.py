@@ -30,7 +30,7 @@ lidar2_params = {"angle_min": 0, "angle_max": 0, "angle_increment": 0.1}
 lidar1_to_base = {  #左雷达 
     "x": -0.210,  # 雷达1相对于机器人中心的x偏移
     "y": -0.262,  # 雷达1相对于机器人中心的y偏移
-    "yaw": -45  # 雷达1相对于机器人中心的角度偏移(角度)
+    "yaw": -51  # 雷达1相对于机器人中心的角度偏移(角度)
 }
 
 lidar2_to_base = {  #右雷达
@@ -130,28 +130,32 @@ def calculate_robot_position():
     # 计算左雷达（左侧和后方）与机器人中心的x坐标
     delta_x_lld = dis * math.sin(math.radians(angle + current_angle))
     direct_x_lld = get_distance_at_angle(adjusted_angle_left[1], lidar1_data, lidar1_params)
+    x_lld_angle = adjusted_angle_left[1]
     robot_x_lld = direct_x_lld + delta_x_lld
 
     # 计算右雷达（右侧和后方）与机器人中心的x坐标
     delta_x_rld = dis * math.sin(math.radians(angle - current_angle))
     direct_x_rld = get_distance_at_angle(adjusted_angle_right[3], lidar2_data, lidar2_params)
+    x_rld_angle = adjusted_angle_right[3]
     robot_x_rld = direct_x_rld + delta_x_rld
 
     # 计算左雷达后方与机器人中心的y坐标
     delta_y_lld = dis * math.cos(math.radians(angle + current_angle))
     direct_y_lld = get_distance_at_angle(adjusted_angle_left[0], lidar1_data, lidar1_params)
+    y_lld_angle = adjusted_angle_left[0]
     robot_y_lld = direct_y_lld + delta_y_lld
 
     # 计算右雷达后方与机器人中心的y坐标
     delta_y_rld = dis * math.cos(math.radians(angle - current_angle))
     direct_y_rld = get_distance_at_angle(adjusted_angle_right[0], lidar2_data, lidar2_params)
+    y_rld_angle = adjusted_angle_right[0]
     robot_y_rld = direct_y_rld + delta_y_rld
 
     print(f"[角度] current_angle: {current_angle:.2f}°， angle: {angle:.2f}°")
-    print(f"[左雷达] direct_x_lld: {direct_x_lld:.5f}, delta_x_lld: {delta_x_lld:.5f}, robot_x_lld: {robot_x_lld:.5f}")
-    print(f"[右雷达] direct_x_rld: {direct_x_rld:.5f}, delta_x_rld: {delta_x_rld:.5f}, robot_x_rld: {robot_x_rld:.5f}")
-    print(f"[左雷达] direct_y_lld: {direct_y_lld:.5f}, delta_y_lld: {delta_y_lld:.5f}, robot_y_lld: {robot_y_lld:.5f}")
-    print(f"[右雷达] direct_y_rld: {direct_y_rld:.5f}, delta_y_rld: {delta_y_rld:.5f}, robot_y_rld: {robot_y_rld:.5f}")
+    print(f"[左雷达] direct_x_lld: {direct_x_lld:.5f}, delta_x_lld: {delta_x_lld:.5f}, robot_x_lld: {robot_x_lld:.5f},angle:{x_lld_angle:.2f}")
+    print(f"[右雷达] direct_x_rld: {direct_x_rld:.5f}, delta_x_rld: {delta_x_rld:.5f}, robot_x_rld: {robot_x_rld:.5f},angle:{x_rld_angle:.2f}")
+    print(f"[左雷达] direct_y_lld: {direct_y_lld:.5f}, delta_y_lld: {delta_y_lld:.5f}, robot_y_lld: {robot_y_lld:.5f},angle:{y_lld_angle:.2f}")
+    print(f"[右雷达] direct_y_rld: {direct_y_rld:.5f}, delta_y_rld: {delta_y_rld:.5f}, robot_y_rld: {robot_y_rld:.5f},angle:{y_rld_angle:.2f}")
 
     # 计算车辆转角与车辆坐标
     #左雷达结果
