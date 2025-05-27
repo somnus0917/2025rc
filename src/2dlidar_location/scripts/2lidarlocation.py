@@ -18,7 +18,7 @@ origin_yaw = 0
 
 # 场地信息
 field = {"length": 7.5, "width": 8}  # 场地的长和宽
-blankt = {"x":field["width"]/2, "y":field["length"]-(0.6+0.15+0.45/2)} #球框的世界坐标
+blankt = {"x":field["width"]/2, "y":field["length"]-(0.735)} #球框的世界坐标
 # 雷达相关配置
 lidar1_data = []  # 第一个雷达的原始数据
 lidar2_data = []  # 第二个雷达的原始数据
@@ -168,22 +168,6 @@ def calculate_robot_position():
     turn_angle_right = math.atan2((blankt["x"]-abosolute_right_lidar_x),(blankt["y"]-abosolute_right_lidar_y))
     print(f"[右雷达绝对] turn_angle_right: {turn_angle_right:.5f}, abosolute_right_lidar_x: {abosolute_right_lidar_x:.5f}, abosolute_right_lidar_y: {abosolute_right_lidar_y:.5f}, abosolute_right_distance:{abosolute_right_distance:.5f}")
 
-
-    #     robot_x = field["length"] - get_distance_at_angle(adjusted_angle_right[1],lidar2_data,lidar2_params) + dis * math.sin(math.radians(current_angle + angle))
-    
-    # if -90 <= current_angle < 90:
-    #     robot_y = get_distance_at_angle(adjusted_angle_left[0],lidar1_data,lidar1_params) + dis * math.cos(math.radians(current_angle + angle))
-    # else:
-    #     robot_y = field["width"] - get_distance_at_angle(adjusted_angle_right[0],lidar2_data,lidar2_params) + dis * math.cos(math.radians(current_angle + angle))
-    # rospy.loginfo(f"robot_x:{robot_x}, robot_y: {robot_y}")
-    
-
-    #rospy.loginfo(f"LeftLidar distances: {lidar1_distances}")
-#     rospy.loginfo(
-#     "RLd: {:>8.2f} {:>8.2f} {:>8.2f} {:>8.2f}".format(
-#         *lidar2_distances
-#     )
-# )
     
 
 def publish_tf():
