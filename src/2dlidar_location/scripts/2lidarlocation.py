@@ -14,10 +14,13 @@ import tf2_ros
 current_angle = 0  # 当前机器人角度，顺时针为正方向
 has_origin = False  # 是否有初始角度
 origin_yaw = 0
+angle2direction = {"后":0, "左":90, "前":180 ,"右": -90}
 target_angles = [0, 90, 180, -90]  # 后、左、前、右
-use_max_distance = [True, True, False, False]  # 每个方向是否使用区域最大距离
+use_max_distance = [False, False, False, False]  # 每个方向是否使用区域最大距离
 angle_range = 7  # 角度范围（±degree）用于查找最大距离，总范围为 2*angle_range
 
+alpha = 20 #雷达刚好被侧边遮挡到的时候的度数
+beta = 80 #雷达刚好被底边遮挡时的度数
 # 场地信息
 field = {"length": 7.5, "width": 8}  # 场地的长和宽
 blankt = {"x": field["width"]/2, "y": field["length"]-(0.6+0.15+0.45/2)}  # 球框的世界坐标
@@ -125,9 +128,24 @@ def get_max_distance_in_range(angle_deg, lidar_data, params, range_deg):
 def calculate_robot_position():
     """使用两个雷达数据计算机器人中心位置"""
     global robot_position, lidar1_data, lidar2_data, target_angles, use_max_distance, angle_range
-
+    status = 0 # 初始默认状态为0
     if len(lidar1_data) == 0 or len(lidar2_data) == 0:
         return
+    # 根据机器人的自身角度来选择查找方向，比如，机器人转到屁股朝向左侧时，右雷达会被左侧遮挡，这时候应该转成检测左边然后反解出当前的位置。
+    # 当前默认顺时针为正
+    # status 0 -> 屁股朝后
+    # status 1 -> 屁股朝左后，status 2 -> 屁股朝左前
+    # status 3 -> 屁股朝右后，status 3 -> 屁股朝右前
+    if -alpha < current_angle < alpha :
+        status = 0
+    elif alpha < current_angle < beta:
+        status = 1
+    elif beta < current_angle:
+        status = 2
+    elif -beta < current_angle < -alpha:
+        status = 3
+    elif current_angle < -beta:
+        status = 4
 
     # 调整角度以考虑机器人当前朝向
     origin_angle_left = [angle - lidar1_to_base["yaw"] for angle in target_angles]
@@ -159,29 +177,54 @@ def calculate_robot_position():
         lidar2_distances.append(dist2)
         rospy.loginfo(f"右雷达 {angle_names[i]} 方向距离: {dist2:.3f}m, 角度: {best_angle:.2f}°")
 
-    # 计算左雷达与机器人中心的x坐标
     delta_x_lld = dis * math.sin(math.radians(angle + current_angle))
-    direct_x_lld = lidar1_distances[1]  # 左侧距离
-    robot_x_lld = direct_x_lld + delta_x_lld
-
-    # 计算右雷达与机器人中心的x坐标
     delta_x_rld = dis * math.sin(math.radians(angle - current_angle))
-    direct_x_rld = lidar2_distances[3]  # 右侧距离
-    robot_x_rld = direct_x_rld + delta_x_rld
-
-    # 计算左雷达后方与机器人中心的y坐标
     delta_y_lld = dis * math.cos(math.radians(angle + current_angle))
-    direct_y_lld = lidar1_distances[0]  # 后方距离
-    robot_y_lld = direct_y_lld + delta_y_lld
-
-    # 计算右雷达后方与机器人中心的y坐标
     delta_y_rld = dis * math.cos(math.radians(angle - current_angle))
-    direct_y_rld = lidar2_distances[0]  # 后方距离
+
+    if status == 0:
+        adjusted_target = [1,3,0,0] # 0:后, 1:左, 2:前, 3:后
+        direct_x_lld = lidar1_distances[adjusted_target[0]] 
+        direct_x_rld = lidar2_distances[adjusted_target[1]] 
+        direct_y_lld = lidar1_distances[adjusted_target[2]] 
+        direct_y_rld = lidar2_distances[adjusted_target[3]] 
+    elif status == 1:
+        adjusted_target = [1,1,0,0] #分别对应顺序为：左雷达x，右雷达x，左雷达y，右雷达y
+        direct_x_lld = lidar1_distances[adjusted_target[0]] 
+        direct_x_rld = field["width"] - lidar2_distances[adjusted_target[1]] 
+        direct_y_lld = lidar1_distances[adjusted_target[2]] 
+        direct_y_rld = lidar2_distances[adjusted_target[3]] 
+    elif status == 2:
+        adjusted_target = [1,1,2,0]
+        direct_x_lld = lidar1_distances[adjusted_target[0]] 
+        direct_x_rld = field["width"] - lidar2_distances[adjusted_target[1]] 
+        direct_y_lld = field["length"] - lidar1_distances[adjusted_target[2]] 
+        direct_y_rld = lidar2_distances[adjusted_target[3]] 
+    elif status == 3:
+        adjusted_target = [3,1,0,0]
+        direct_x_lld = field["width"] - lidar1_distances[adjusted_target[0]] 
+        direct_x_rld = lidar2_distances[adjusted_target[1]] 
+        direct_y_lld = lidar1_distances[adjusted_target[2]] 
+        direct_y_rld = lidar2_distances[adjusted_target[3]]
+    elif status == 4:
+        adjusted_target = [3,1,0,2]
+        direct_x_lld = field["width"] - lidar1_distances[adjusted_target[0]] 
+        direct_x_rld = lidar2_distances[adjusted_target[1]] 
+        direct_y_lld = lidar1_distances[adjusted_target[2]] 
+        direct_y_rld = field["length"] - lidar2_distances[adjusted_target[3]] 
+
+    # 计算左雷达与机器人中心的x坐标
+    robot_x_lld = direct_x_lld + delta_x_lld
+    # 计算右雷达与机器人中心的x坐标
+    robot_x_rld = direct_x_rld + delta_x_rld
+    # 计算左雷达后方与机器人中心的y坐标
+    robot_y_lld = direct_y_lld + delta_y_lld
+    # 计算右雷达后方与机器人中心的y坐标
     robot_y_rld = direct_y_rld + delta_y_rld
 
     # 更新机器人位置（取平均值）
-    robot_position["x"] = (robot_x_lld + (field["width"] - robot_x_rld)) / 2
-    robot_position["y"] = (robot_y_lld + robot_y_rld) / 2
+    # robot_position["x"] = (robot_x_lld + (field["width"] - robot_x_rld)) / 2
+    # robot_position["y"] = (robot_y_lld + robot_y_rld) / 2
     
     print(f"[角度] current_angle: {current_angle:.2f}°， angle: {angle:.2f}°")
     print(f"[左雷达] direct_x_lld: {direct_x_lld:.5f}, delta_x_lld: {delta_x_lld:.5f}, robot_x_lld: {robot_x_lld:.5f}")
@@ -191,15 +234,16 @@ def calculate_robot_position():
     #print(f"[机器人位置] x: {robot_position['x']:.5f}, y: {robot_position['y']:.5f}, yaw: {robot_position['yaw']:.2f}°")
 
     absolute_x_lloc = robot_x_lld
+    absolute_x_rloc = field['width'] - robot_x_rld
     absolute_y_lloc = robot_y_lld
+    absolute_y_rloc = robot_y_rld
+
     absolute_l_dis = math.sqrt((blankt["x"] - absolute_x_lloc)**2 + (blankt["y"]- absolute_y_lloc)**2)
     target_yaw_angle = math.degrees(math.atan2((blankt["x"] - absolute_x_lloc), (blankt["y"] - absolute_y_lloc)))
     roll_yaw_angle = target_yaw_angle - current_angle
     print(f"[左雷达绝对]离篮筐距离:{absolute_l_dis:.5f},目标角度:{target_yaw_angle:.2f},还需要旋转的角度:{roll_yaw_angle:.2f}")
     print(f"[左雷达绝对]绝对坐标x:{absolute_x_lloc:.5f},绝对坐标y:{absolute_y_lloc:.5f}")
     
-    absolute_x_rloc = field['width'] - robot_x_rld
-    absolute_y_rloc = robot_y_rld
     absolute_r_dis = math.sqrt((blankt["x"] - absolute_x_rloc)**2 + (blankt["y"]- absolute_y_rloc)**2)
     target_yaw_angle = math.degrees(math.atan2((blankt["x"] - absolute_x_rloc), (blankt["y"] - absolute_y_rloc)))
     roll_yaw_angle = target_yaw_angle - current_angle
