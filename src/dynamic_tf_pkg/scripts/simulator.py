@@ -8,8 +8,17 @@ from nav_msgs.msg import Odometry
 from geometry_msgs.msg import Point, Quaternion
 from tf.transformations import quaternion_from_euler
 
+
 class RandomRobotSimulator:
-    def __init__(self, publish_rate=10, motion_type="circle", radius=1.0, base_velocity=0.5, noise_level=0.01, enable_noise=False):
+    def __init__(
+        self,
+        publish_rate=10,
+        motion_type="circle",
+        radius=1.0,
+        base_velocity=0.5,
+        noise_level=0.01,
+        enable_noise=False,
+    ):
         """
         初始化随机机器人模拟器
         :param publish_rate: 数据发布频率 (Hz)
@@ -19,7 +28,7 @@ class RandomRobotSimulator:
         :param noise_level: 位置噪声标准差（m）
         :param enable_noise: 是否添加位置噪声（默认 False）
         """
-        rospy.init_node('random_robot_simulator')
+        rospy.init_node("random_robot_simulator")
         self.publish_rate = publish_rate
         self.motion_type = motion_type.lower()
         self.radius = radius
@@ -32,14 +41,16 @@ class RandomRobotSimulator:
         self.current_y = 0.0
         self.yaw = 0.0
         self.current_theta = 0.0  # 用于圆周运动
-        self.current_time = 0.0   # 用于正弦轨迹
+        self.current_time = 0.0  # 用于正弦轨迹
         self.linear_velocity = 0.0
         self.angular_velocity = 0.0
         self.last_time = rospy.Time.now()
 
         # TF 广播器
         self.tf_broadcaster = tf.TransformBroadcaster()
-        rospy.loginfo(f"Random robot simulator started with motion_type: {self.motion_type}, enable_noise: {self.enable_noise}")
+        rospy.loginfo(
+            f"Random robot simulator started with motion_type: {self.motion_type}, enable_noise: {self.enable_noise}"
+        )
 
         # 随机游走参数
         self.random_direction_change_interval = 1.0  # 每秒更新一次方向
@@ -67,7 +78,9 @@ class RandomRobotSimulator:
         """更新随机游走"""
         # 定期更新随机方向和速度
         current_time = rospy.Time.now()
-        if (current_time - self.last_direction_change).to_sec() >= self.random_direction_change_interval:
+        if (
+            current_time - self.last_direction_change
+        ).to_sec() >= self.random_direction_change_interval:
             self.linear_velocity = random.uniform(0.2, self.base_velocity)  # 随机速度
             self.angular_velocity = random.uniform(-1.0, 1.0)  # 随机角速度
             self.last_direction_change = current_time
@@ -103,12 +116,14 @@ class RandomRobotSimulator:
         elif self.motion_type == "sinusoidal":
             self.update_sinusoidal(dt)
         else:
-            rospy.logwarn(f"Unknown motion_type: {self.motion_type}, defaulting to circle")
+            rospy.logwarn(
+                f"Unknown motion_type: {self.motion_type}, defaulting to circle"
+            )
             self.update_circle(dt)
 
     def publish2topic(self):
         """发布 Odometry 和 TF 数据"""
-        odom_pub = rospy.Publisher('/simulator/odom', Odometry, queue_size=10)
+        odom_pub = rospy.Publisher("/simulator/odom", Odometry, queue_size=10)
         rate = rospy.Rate(self.publish_rate)
         while not rospy.is_shutdown():
             current_time = rospy.Time.now()
@@ -120,11 +135,13 @@ class RandomRobotSimulator:
             # 发布 Odometry
             odom_msg = Odometry()
             odom_msg.header.stamp = current_time
-            odom_msg.header.frame_id = 'odom'
-            odom_msg.child_frame_id = 'base_link'
+            odom_msg.header.frame_id = "odom"
+            odom_msg.child_frame_id = "base_link"
 
             odom_msg.pose.pose.position = Point(self.current_x, self.current_y, 0.0)
-            odom_msg.pose.pose.orientation = Quaternion(*quaternion_from_euler(0, 0, self.yaw))
+            odom_msg.pose.pose.orientation = Quaternion(
+                *quaternion_from_euler(0, 0, self.yaw)
+            )
             odom_msg.twist.twist.linear.x = self.linear_velocity
             odom_msg.twist.twist.angular.z = self.angular_velocity
 
@@ -136,22 +153,23 @@ class RandomRobotSimulator:
                 quaternion_from_euler(0, 0, self.yaw),
                 current_time,
                 "base_link",
-                "odom"
+                "odom",
             )
             rate.sleep()
 
-if __name__ == '__main__':
+
+if __name__ == "__main__":
     try:
         # 可通过参数调整运动模式和噪声
-        motion_type = rospy.get_param('~motion_type', 'circle')  # 默认圆周运动
-        enable_noise = rospy.get_param('~enable_noise', False)   # 默认不添加噪声
+        motion_type = rospy.get_param("~motion_type", "circle")  # 默认圆周运动
+        enable_noise = rospy.get_param("~enable_noise", False)  # 默认不添加噪声
         sim = RandomRobotSimulator(
             publish_rate=10,
             motion_type=motion_type,
             radius=1.0,
             base_velocity=0.5,
             noise_level=0.01,
-            enable_noise=enable_noise
+            enable_noise=enable_noise,
         )
         sim.publish2topic()
     except rospy.ROSInterruptException:

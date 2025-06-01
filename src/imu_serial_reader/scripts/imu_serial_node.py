@@ -10,9 +10,10 @@ from std_msgs.msg import Header
 from serial import EIGHTBITS, PARITY_NONE, STOPBITS_ONE
 
 PI = math.pi
-FRAME_HEAD = 'fc'
-TYPE_AHRS = '41'
-AHRS_LEN = '30'  # 48 字节
+FRAME_HEAD = "fc"
+TYPE_AHRS = "41"
+AHRS_LEN = "30"  # 48 字节
+
 
 def read_imu_data(ser):
     while not rospy.is_shutdown():
@@ -26,7 +27,7 @@ def read_imu_data(ser):
             data_s = ser.read(int(AHRS_LEN, 16))
             if len(data_s) == 48:
                 try:
-                    AHRS_DATA = struct.unpack('10f ii', data_s)
+                    AHRS_DATA = struct.unpack("10f ii", data_s)
                     yaw = AHRS_DATA[5]
                     pitch = AHRS_DATA[4]
                     roll = AHRS_DATA[3]
@@ -51,6 +52,7 @@ def read_imu_data(ser):
             else:
                 rospy.logwarn("接收到的数据长度不正确")
 
+
 def euler_to_quaternion(roll, pitch, yaw):
     cy = math.cos(yaw * 0.5)
     sy = math.sin(yaw * 0.5)
@@ -65,22 +67,28 @@ def euler_to_quaternion(roll, pitch, yaw):
     qw = cr * cp * cy + sr * sp * sy
     return (qx, qy, qz, qw)
 
-if __name__ == '__main__':
-    rospy.init_node('imu_serial_node', anonymous=True)
+
+if __name__ == "__main__":
+    rospy.init_node("imu_serial_node", anonymous=True)
 
     port = rospy.get_param("~port", "/dev/ttyACM10")
     bps = rospy.get_param("~baudrate", 921600)
     timeout = rospy.get_param("~timeout", 1.0)
 
     try:
-        ser = serial.Serial(port=port, baudrate=bps, bytesize=EIGHTBITS,
-                            parity=PARITY_NONE, stopbits=STOPBITS_ONE,
-                            timeout=timeout)
+        ser = serial.Serial(
+            port=port,
+            baudrate=bps,
+            bytesize=EIGHTBITS,
+            parity=PARITY_NONE,
+            stopbits=STOPBITS_ONE,
+            timeout=timeout,
+        )
     except serial.SerialException as e:
         rospy.logerr(f"串口打开失败: {e}")
         exit(1)
 
-    imu_pub = rospy.Publisher('/imu', Imu, queue_size=10)
+    imu_pub = rospy.Publisher("/imu", Imu, queue_size=10)
 
     rospy.loginfo(f"IMU 串口读取节点已启动，端口: {port}, 话题: /imu")
     read_imu_data(ser)
