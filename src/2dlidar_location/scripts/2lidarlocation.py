@@ -9,6 +9,7 @@ from tf.transformations import euler_from_quaternion, quaternion_from_euler
 from sensor_msgs.msg import Imu, LaserScan
 from geometry_msgs.msg import TransformStamped
 import tf2_ros
+from port import Port
 
 # 全局变量定义
 current_angle = 0  # 当前机器人角度，顺时针为正方向
@@ -149,7 +150,7 @@ def get_max_distance_in_range(angle_deg, lidar_data, params, range_deg):
     return best_distance if best_distance != float("inf") else float("inf"), best_angle
 
 
-def calculate_robot_position():
+def calculate_robot_position(port: Port):
     """使用两个雷达数据计算机器人中心位置"""
     global \
         robot_position, \
@@ -165,7 +166,7 @@ def calculate_robot_position():
     # 当前默认顺时针为正
     # status 0 -> 屁股朝后
     # status 1 -> 屁股朝左后，status 2 -> 屁股朝左前
-    # status 3 -> 屁股朝右后，status 3 -> 屁股朝右前
+    # status 3 -> 屁股朝右后，status 4 -> 屁股朝右前
     if -alpha < current_angle < alpha:
         status = 0
     elif alpha < current_angle < beta:
@@ -176,7 +177,7 @@ def calculate_robot_position():
         status = 3
     elif current_angle < -beta:
         status = 4
-
+    rospy.loginfo(f"当前状态: {status}")
     # 调整角度以考虑机器人当前朝向
     origin_angle_left = [angle - lidar1_to_base["yaw"] for angle in target_angles]
     adjusted_angle_left = [(angle - current_angle) % 360 for angle in origin_angle_left]
@@ -322,6 +323,14 @@ def calculate_robot_position():
     print(
         f"[右雷达绝对]绝对坐标x:{absolute_x_rloc:.5f},绝对坐标y:{absolute_y_rloc:.5f}"
     )
+    if absolute_r_dis > absolute_l_dis:
+        print("选择右雷达")
+        simple_selection_distance = absolute_r_dis
+        port.send_data([0.0, simple_selection_distance])
+    else:
+        print("选择左雷达")
+        simple_selection_distance = absolute_l_dis
+        port.send_data([1.0, simple_selection_distance])
 
 
 def publish_tf():
@@ -393,9 +402,10 @@ def main():
     rospy.sleep(2)
 
     rospy.loginfo("开始定位循环...")
+    port = Port("/dev/ser1")
     while not rospy.is_shutdown():
-        calculate_robot_position()
-        publish_tf()
+        calculate_robot_position(port=port)
+        # publish_tf()
         rate.sleep()
 
 
