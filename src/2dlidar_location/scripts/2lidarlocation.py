@@ -158,7 +158,11 @@ def calculate_robot_position(port: SerialPorter):
         lidar2_data, \
         target_angles, \
         use_max_distance, \
-        angle_range
+        angle_range, \
+        absolute_l_dis, \
+        absolute_r_dis, \
+        target_yaw_angle_l, \
+        target_yaw_angle_r
     status = 0  # 初始默认状态为0
     if len(lidar1_data) == 0 or len(lidar2_data) == 0:
         return
@@ -203,9 +207,9 @@ def calculate_robot_position(port: SerialPorter):
                 adjusted_angle_left[i], lidar1_data, lidar1_params
             )
         lidar1_distances.append(dist1)
-        rospy.loginfo(
-            f"左雷达 {angle_names[i]} 方向距离: {dist1:.3f}m, 角度: {best_angle:.2f}°"
-        )
+        # rospy.loginfo(
+        #     f"左雷达 {angle_names[i]} 方向距离: {dist1:.3f}m, 角度: {best_angle:.2f}°"
+        # )
 
         # 右雷达
         best_angle = adjusted_angle_right[i]
@@ -218,9 +222,9 @@ def calculate_robot_position(port: SerialPorter):
                 adjusted_angle_right[i], lidar2_data, lidar2_params
             )
         lidar2_distances.append(dist2)
-        rospy.loginfo(
-            f"右雷达 {angle_names[i]} 方向距离: {dist2:.3f}m, 角度: {best_angle:.2f}°"
-        )
+        # rospy.loginfo(
+        #     f"右雷达 {angle_names[i]} 方向距离: {dist2:.3f}m, 角度: {best_angle:.2f}°"
+        # )
 
     delta_x_lld = dis * math.sin(math.radians(angle + current_angle))
     delta_x_rld = dis * math.sin(math.radians(angle - current_angle))
@@ -299,12 +303,12 @@ def calculate_robot_position(port: SerialPorter):
     absolute_l_dis = math.sqrt(
         (blankt["x"] - absolute_x_lloc) ** 2 + (blankt["y"] - absolute_y_lloc) ** 2
     )
-    target_yaw_angle = math.degrees(
+    target_yaw_angle_l = math.degrees(
         math.atan2((blankt["x"] - absolute_x_lloc), (blankt["y"] - absolute_y_lloc))
     )
-    roll_yaw_angle = target_yaw_angle - current_angle
+    roll_yaw_angle = target_yaw_angle_l - current_angle
     print(
-        f"[左雷达绝对]离篮筐距离:{absolute_l_dis:.5f},目标角度:{target_yaw_angle:.2f},还需要旋转的角度:{roll_yaw_angle:.2f}"
+        f"[左雷达绝对]离篮筐距离:{absolute_l_dis:.5f},目标角度:{target_yaw_angle_l:.2f},还需要旋转的角度:{roll_yaw_angle:.2f}"
     )
     print(
         f"[左雷达绝对]绝对坐标x:{absolute_x_lloc:.5f},绝对坐标y:{absolute_y_lloc:.5f}"
@@ -313,24 +317,24 @@ def calculate_robot_position(port: SerialPorter):
     absolute_r_dis = math.sqrt(
         (blankt["x"] - absolute_x_rloc) ** 2 + (blankt["y"] - absolute_y_rloc) ** 2
     )
-    target_yaw_angle = math.degrees(
+    target_yaw_angle_r = math.degrees(
         math.atan2((blankt["x"] - absolute_x_rloc), (blankt["y"] - absolute_y_rloc))
     )
-    roll_yaw_angle = target_yaw_angle - current_angle
+    roll_yaw_angle = target_yaw_angle_r - current_angle
     print(
-        f"[右雷达绝对]离篮筐距离:{absolute_r_dis:.5f},目标角度:{target_yaw_angle:.2f},还需要旋转的角度:{roll_yaw_angle:.2f}"
+        f"[右雷达绝对]离篮筐距离:{absolute_r_dis:.5f},目标角度:{target_yaw_angle_r:.2f},还需要旋转的角度:{roll_yaw_angle:.2f}"
     )
     print(
         f"[右雷达绝对]绝对坐标x:{absolute_x_rloc:.5f},绝对坐标y:{absolute_y_rloc:.5f}"
     )
-    if absolute_r_dis > absolute_l_dis:
-        print("选择右雷达")
-        simple_selection_distance = absolute_r_dis
-        port.send_data([0.0, simple_selection_distance])
-    else:
-        print("选择左雷达")
-        simple_selection_distance = absolute_l_dis
-        port.send_data([1.0, simple_selection_distance])
+    # if absolute_r_dis > absolute_l_dis:
+    #     print("选择右雷达")
+    #     simple_selection_distance = absolute_r_dis
+    #     port.send_data([0.0, simple_selection_distance])
+    # else:
+    #     print("选择左雷达")
+    #     simple_selection_distance = absolute_l_dis
+    #     port.send_data([1.0, simple_selection_distance])
 
 
 def publish_tf():
@@ -391,7 +395,7 @@ def main():
     rospy.Subscriber("/LeftLidar/scan", LaserScan, lidar1_callback)
     rospy.Subscriber("/RightLidar/scan", LaserScan, lidar2_callback)
 
-    rate = rospy.Rate(2)  # 2Hz
+    rate = rospy.Rate(10)  # 2Hz
 
     rospy.loginfo("等待接收激光雷达数据...")
     while (len(lidar1_data) == 0 or len(lidar2_data) == 0) and not rospy.is_shutdown():
@@ -402,11 +406,23 @@ def main():
     rospy.sleep(2)
 
     rospy.loginfo("开始定位循环...")
-    port = SerialPorter("/dev/USB0")
-    while not rospy.is_shutdown():
-        calculate_robot_position(port=port)
-        # publish_tf()
-        rate.sleep()
+    port = SerialPorter("/dev/ttyUSB0")
+    port.open_port()
+    try:
+        while not rospy.is_shutdown():
+            calculate_robot_position(port=port)
+            current_angle_radian=math.radians(current_angle)
+            target_angles_radian=math.radians(target_yaw_angle_l)
+            data2send=[current_angle_radian,absolute_l_dis,target_yaw_angle_l]
+            port.send_data(data2send)
+            print(data2send)
+            # publish_tf()
+            rate.sleep()
+    except KeyboardInterrupt:
+        rospy.loginfo("接受到中断信号，正在关闭....")
+    finally:
+        port.close_port()
+        rospy.loginfo("关闭串口，结束程序")
 
 
 if __name__ == "__main__":
