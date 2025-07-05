@@ -17,15 +17,18 @@ class SerialPorter:
     def open_port(self):
         try:
             self.ser = serial.Serial(self.port, self.baudrate, timeout=self.timeout)
+            self.ser.reset_input_buffer()
+            print(f"串口{self.port}成功打开")
         except Exception as exc:
             print("串口无法打开")
 
     def close_port(self):
         if self.ser:
             self.ser.close()
+            print(f"串口{self.port}成功关闭")
 
     def send_data(self, send_data):
-        if self.ser and self.ser.is_open:  # fix here
+        if self.ser and self.ser.is_open:
             frame_head = bytes([0x0A])
             frame_tail = bytes([0x0B])
             data_body = b"".join(struct.pack("f", x) for x in send_data)
@@ -82,4 +85,4 @@ def main():
         test_data.append(current_radian)
         port.send_data(test_data)
 
-test_send_data([10.27,5.43])
+main()

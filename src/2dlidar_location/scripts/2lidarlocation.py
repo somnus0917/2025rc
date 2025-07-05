@@ -9,7 +9,7 @@ from tf.transformations import euler_from_quaternion, quaternion_from_euler
 from sensor_msgs.msg import Imu, LaserScan
 from geometry_msgs.msg import TransformStamped
 import tf2_ros
-from port import Port
+from port import SerialPorter
 
 # 全局变量定义
 current_angle = 0  # 当前机器人角度，顺时针为正方向
@@ -150,7 +150,7 @@ def get_max_distance_in_range(angle_deg, lidar_data, params, range_deg):
     return best_distance if best_distance != float("inf") else float("inf"), best_angle
 
 
-def calculate_robot_position(port: Port):
+def calculate_robot_position(port: SerialPorter):
     """使用两个雷达数据计算机器人中心位置"""
     global \
         robot_position, \
@@ -402,7 +402,7 @@ def main():
     rospy.sleep(2)
 
     rospy.loginfo("开始定位循环...")
-    port = Port("/dev/ser1")
+    port = SerialPorter("/dev/USB0")
     while not rospy.is_shutdown():
         calculate_robot_position(port=port)
         # publish_tf()
