@@ -82,7 +82,8 @@ def main():
     while not rospy.is_shutdown():
         test_data=[]
         test_data.append(10.78)
-        test_data.append(current_radian)
+        test_data.append(7.98)
         port.send_data(test_data)
-
-main()
+        rate.sleep()
+if __name__=="__main__":
+    main()
