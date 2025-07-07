@@ -84,5 +84,3 @@ def main():
         test_data.append(10.78)
         test_data.append(current_radian)
         port.send_data(test_data)
-
-main()
