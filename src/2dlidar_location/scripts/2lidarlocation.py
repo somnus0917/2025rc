@@ -21,10 +21,10 @@ use_max_distance = [False, False, False, False]  # 每个方向是否使用区�
 angle_range = 7  # 角度范围（±degree）用于查找最大距离，总范围为 2*angle_range
 
 alpha = 20  # 雷达刚好被侧边遮挡到的时候的度数
-beta = 80  # 雷达刚好被底边遮挡时的度数
+beta = 66  # 雷达刚好被底边遮挡时的度数
 # 场地信息
 field = {"length": 7.5, "width": 8}  # 场地的长和宽
-blankt = {"x": field["width"] / 2, "y": field["length"] - (0.735)}  # 球框的世界坐标
+blankt = {"x": field["width"] / 2, "y": field["length"] - (0.925)}  # 球框的世界坐标
 # 雷达相关配置
 lidar1_data = []  # 第一个雷达的原始数据
 lidar2_data = []  # 第二个雷达的原始数据
@@ -69,14 +69,7 @@ def read_imu(msg: Imu):
         [orientation.x, orientation.y, orientation.z, orientation.w]
     )
 
-    if not has_origin:
-        origin_yaw = yaw
-        current_angle = 0.0
-        has_origin = True
-    else:
-        delta_yaw = normalize_angle(yaw - origin_yaw)
-        current_angle = -math.degrees(delta_yaw)
-        robot_position["yaw"] = current_angle
+    current_angle=-math.degrees(yaw)
 
 
 def normalize_angle(angle):
@@ -395,7 +388,7 @@ def main():
     rospy.Subscriber("/LeftLidar/scan", LaserScan, lidar1_callback)
     rospy.Subscriber("/RightLidar/scan", LaserScan, lidar2_callback)
 
-    rate = rospy.Rate(10)  # 2Hz
+    rate = rospy.Rate(50)  # 2Hz
 
     rospy.loginfo("等待接收激光雷达数据...")
     while (len(lidar1_data) == 0 or len(lidar2_data) == 0) and not rospy.is_shutdown():
@@ -413,7 +406,7 @@ def main():
             calculate_robot_position(port=port)
             current_angle_radian=math.radians(current_angle)
             target_angles_radian=math.radians(target_yaw_angle_l)
-            data2send=[current_angle_radian,absolute_l_dis,target_yaw_angle_l]
+            data2send=[target_angles_radian,absolute_l_dis]
             port.send_data(data2send)
             print(data2send)
             # publish_tf()
