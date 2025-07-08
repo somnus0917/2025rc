@@ -69,14 +69,7 @@ def read_imu(msg: Imu):
         [orientation.x, orientation.y, orientation.z, orientation.w]
     )
 
-    if not has_origin:
-        origin_yaw = yaw
-        current_angle = 0.0
-        has_origin = True
-    else:
-        delta_yaw = normalize_angle(yaw - origin_yaw)
-        current_angle = -math.degrees(delta_yaw)
-        robot_position["yaw"] = current_angle
+    current_angle=-math.degrees(yaw)
 
 
 def normalize_angle(angle):
@@ -395,7 +388,7 @@ def main():
     rospy.Subscriber("/LeftLidar/scan", LaserScan, lidar1_callback)
     rospy.Subscriber("/RightLidar/scan", LaserScan, lidar2_callback)
 
-    rate = rospy.Rate(5)  # 2Hz
+    rate = rospy.Rate(50)  # 2Hz
 
     rospy.loginfo("等待接收激光雷达数据...")
     while (len(lidar1_data) == 0 or len(lidar2_data) == 0) and not rospy.is_shutdown():
@@ -406,7 +399,7 @@ def main():
     rospy.sleep(2)
 
     rospy.loginfo("开始定位循环...")
-    port = SerialPorter("/dev/ttyUSB1")
+    port = SerialPorter("/dev/ttyUSB0")
     port.open_port()
     try:
         while not rospy.is_shutdown():

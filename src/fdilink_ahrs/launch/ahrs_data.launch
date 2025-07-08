@@ -3,7 +3,7 @@
     <!-- 是否输出debug信息 -->
     <param name="debug"  value="false"/>
 
-    <param name="port"  value="/dev/ttyUSB0"/>
+    <param name="port"  value="/dev/ttyUSB1"/>
 
     <!-- 波特率 -->
     <param name="baud"  value="921600"/>
