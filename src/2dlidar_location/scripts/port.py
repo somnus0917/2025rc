@@ -85,4 +85,5 @@ def main():
         test_data.append(current_radian)
         port.send_data(test_data)
 
-main()
+if __name__=="__main__":
+    main()
