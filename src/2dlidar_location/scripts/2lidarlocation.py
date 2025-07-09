@@ -227,7 +227,7 @@ def calculate_robot_position(port: SerialPorter):
     delta_y_rld = dis * math.cos(math.radians(angle - current_angle))
 
     if status == 0:
-        adjusted_target = [1, 3, 0, 0]  # 0:后, 1:左, 2:前, 3:后
+        adjusted_target = [1, 3, 0, 0]  # 0:后, 1:左, 2:前, 3:右
         direct_x_lld = lidar1_distances[adjusted_target[0]]
         direct_x_rld = lidar2_distances[adjusted_target[1]]
         direct_y_lld = lidar1_distances[adjusted_target[2]]
@@ -271,6 +271,20 @@ def calculate_robot_position(port: SerialPorter):
     # 计算右雷达后方与机器人中心的y坐标
     robot_y_rld = direct_y_rld + delta_y_rld
 
+    if status == 0:
+        final_y = max(robot_y_lld,robot_y_rld)
+        if abs((robot_x_lld+robot_x_rld)-field["width"]):
+            final_x=robot_x_lld #暂时用左雷达
+    elif status==1:
+        final_y =max(robot_y_lld,robot_y_rld)
+        if abs((robot_x_lld+robot_x_rld)-field["width"]):
+            final_x=robot_x_lld #暂时用左雷达
+    elif status==2:
+        final_x = max(robot_x_lld,robot_x_rld)
+        if abs((robot_y_lld+robot_y_rld)-field["length"]):
+            final_y=robot_y_lld #暂时用右雷达
+    elif status==3:
+        final_y=max(robot_y_lld,robot_y_rld)
     # 更新机器人位置（取平均值）
     # robot_position["x"] = (robot_x_lld + (field["width"] - robot_x_rld)) / 2
     # robot_position["y"] = (robot_y_lld + robot_y_rld) / 2
