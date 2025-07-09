@@ -1,5 +1,6 @@
 cmake_minimum_required(VERSION 2.8.3)
 project(lslidar_driver)
+add_definitions(-DPTHREAD_STACK_MIN=16384)
 
 add_compile_options(-std=c++14)
 set( CMAKE_CXX_STANDARD 14)
@@ -17,6 +18,7 @@ find_package(catkin REQUIRED COMPONENTS
   lslidar_msgs
 )
 
+find_package(Threads REQUIRED)
 find_package(Boost REQUIRED)
 
 catkin_package(
@@ -58,7 +60,10 @@ target_link_libraries(lslidar_input
   ${catkin_LIBRARIES}
   ${libpcap_LIBRARIES}
 )
-
+target_link_libraries(lslidar_driver
+  ${catkin_LIBRARIES}
+  ${CMAKE_THREAD_LIBS_INIT}
+)
 target_link_libraries(lslidar_serial
   ${catkin_LIBRARIES}
 )
