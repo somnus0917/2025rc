@@ -1,5 +1,6 @@
 b = 1
 
+
 def main():
     print("Hello from catkin-ws!")
     print(b)
