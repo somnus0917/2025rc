@@ -17,7 +17,7 @@ has_origin = False  # 是否有初始角度
 origin_yaw = 0
 angle2direction = {"后": 0, "左": 90, "前": 180, "右": -90}
 target_angles = [0, 90, 180, -90]  # 后、左、前、右
-use_max_distance = [False, False, False, False]  # 每个方向是否使用区域最大距离
+use_max_distance = [True, True, False, False]  # 每个方向是否使用区域最大距离
 angle_range = 7  # 角度范围（±degree）用于查找最大距离，总范围为 2*angle_range
 
 alpha = 20  # 雷达刚好被侧边遮挡到的时候的度数
@@ -69,7 +69,7 @@ def read_imu(msg: Imu):
         [orientation.x, orientation.y, orientation.z, orientation.w]
     )
 
-    current_angle=-math.degrees(yaw)
+    current_angle = -math.degrees(yaw)
 
 
 def normalize_angle(angle):
@@ -119,8 +119,8 @@ def get_distance_at_angle(angle_deg, lidar_data, params):
 
 def get_max_distance_in_range(angle_deg, lidar_data, params, range_deg):
     """获取指定角度范围内的最大距离并乘以余弦值"""
-    max_distance = float("-inf")
-    best_distance = float("inf")  # 用于投影后的距离
+    best_angle = float("inf")
+    best_projected_distance = float("-inf")  # 用于投影后的距离
     angle_increment = math.degrees(params["angle_increment"])
 
     # 计算角度范围的索引
@@ -129,18 +129,20 @@ def get_max_distance_in_range(angle_deg, lidar_data, params, range_deg):
     num_steps = int(2 * range_deg / angle_increment) + 1
     best_angle = start_angle
     for i in range(num_steps):
-        current_angle = start_angle + i * angle_increment
-        distance = get_distance_at_angle(current_angle, lidar_data, params)
-        if distance != float("inf") and distance > max_distance:
-            max_distance = distance
+        temp_angle = start_angle + i * angle_increment
+        distance = get_distance_at_angle(temp_angle, lidar_data, params)
+        if distance != float("inf"):
             # 计算相对于目标角度的偏移
-            offset_angle = current_angle - angle_deg
-            # 投影距离 = 实际距离 * cos(偏移角度)
+            offset_angle = temp_angle - angle_deg
             projected_distance = distance * math.cos(math.radians(offset_angle))
-            best_distance = projected_distance
-            best_angle = current_angle
+            # 投影距离 = 实际距离 * cos(偏移角度)
+            if projected_distance > best_projected_distance:
+                best_projected_distance = projected_distance
+                best_angle = temp_angle
 
-    return best_distance if best_distance != float("inf") else float("inf"), best_angle
+    return best_projected_distance if best_projected_distance != float(
+        "inf"
+    ) else float("inf"), best_angle
 
 
 def calculate_robot_position(port: SerialPorter):
@@ -404,9 +406,9 @@ def main():
     try:
         while not rospy.is_shutdown():
             calculate_robot_position(port=port)
-            current_angle_radian=math.radians(current_angle)
-            target_angles_radian=math.radians(target_yaw_angle_l)
-            data2send=[target_angles_radian,absolute_l_dis]
+            current_angle_radian = math.radians(current_angle)
+            target_angles_radian = math.radians(target_yaw_angle_l)
+            data2send = [target_angles_radian, absolute_l_dis]
             port.send_data(data2send)
             print(data2send)
             # publish_tf()
