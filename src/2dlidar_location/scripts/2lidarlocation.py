@@ -401,7 +401,7 @@ def main():
     rospy.sleep(2)
 
     rospy.loginfo("开始定位循环...")
-    port = SerialPorter("/dev/ttyUSB0")
+    port = SerialPorter("/dev/serial")
     port.open_port()
     try:
         while not rospy.is_shutdown():
