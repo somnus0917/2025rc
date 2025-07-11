@@ -44,7 +44,14 @@ twist:
       x: 0.0
       y: 0.0
       z: 0.0
-    angular: 
+    asuper@omen:~$ rosrun dynamic_tf_pkg dynamic_tf_node.py
+[rospack] Error: package 'dynamic_tf_pkg' not found
+find: ‘’: No such file or directory
+[rosrun] Couldn't find executable named dynamic_tf_node.py below 
+find: ‘’: No such file or directory
+super@omen:~$ 
+
+ngular: 
       x: 0.0
       y: 0.0
       z: 0.0
@@ -56,16 +63,12 @@ twist:
 ## 矫正位置
 
 ```
-source ~/rospacks/devel/setup.bash
 rosrun dynamic_tf_pkg dynamic_tf_node.py
 ```
 
-
-## 计算位置传输
+## 启动mid360定位
 ```
-source ~/rospacks/devel/setup.bash
 rosrun 2dlidar_location mid360location.py
-
 ```
 
 ## source命令

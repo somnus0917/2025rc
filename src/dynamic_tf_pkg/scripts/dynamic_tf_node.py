@@ -7,6 +7,7 @@ from tf.transformations import euler_from_quaternion, quaternion_from_euler
 import math
 from geometry_msgs.msg import PoseStamped
 from UART1 import SerialPortHandler
+import numpy as np
 
 # serial_handler = SerialPortHandler(
 #     port="/dev/ttyUSB0", baudrate=115200, timeout=2
@@ -14,18 +15,36 @@ from UART1 import SerialPortHandler
 # serial_handler.open_port()
 
 
-dx = 0.1  # 偏移量
-dy = 0.0
+# 直接给出变回原点需要进行的角度,顺时针为正，逆时针为负数
+dx = 0.0  # 偏移量
+dy = 0.3
 dz = 0.0
-dyaw = 0.0
+x_y = 0.3
+angle_degrees = -90
 
 pose_pub = None  # 发布器
+world_pose_pub = None
+
+
+world_offect_x = 0.36
+world_offect_y = 7.8
+
+# rotation_matrix = np.array(
+#     [
+#         [math.cos(angle_radians), -math.sin(angle_radians), 0],
+#         [math.sin(angle_radians), math.cos(angle_radians), 0],
+#         [dx, dy, 1],
+#     ]
+# )
+
+# # 计算中心点在雷达坐标系中的位置
+# x1,y1,_ = np.array([dx,dy,1]) 
 
 
 def publish_pose(
     robot_x, robot_y, robot_z, robot_quat, robot_yaw, stamp, frame_id="robot"
 ):
-    global pose_pub
+    global pose_pub, world_pose_pub
 
     pose_msg = Odometry()
     pose_msg.header.stamp = stamp
@@ -37,12 +56,25 @@ def publish_pose(
     pose_msg.pose.pose.orientation.y = robot_quat[1]
     pose_msg.pose.pose.orientation.z = robot_quat[2]
     pose_msg.pose.pose.orientation.w = robot_quat[3]
-    pose_pub.publish(pose_msg)
+
+    pose_world_msg = Odometry()
+    pose_world_msg.header.stamp = stamp
+    pose_world_msg.header.frame_id = frame_id
+    pose_world_msg.pose.pose.position.x = robot_x + world_offect_x
+    pose_world_msg.pose.pose.position.y = robot_y + world_offect_y
+    pose_world_msg.pose.pose.position.z = robot_z
+    pose_world_msg.pose.pose.orientation.x = robot_quat[0]
+    pose_world_msg.pose.pose.orientation.y = robot_quat[1]
+    pose_world_msg.pose.pose.orientation.z = robot_quat[2]
+    pose_world_msg.pose.pose.orientation.w = robot_quat[3]
+
+    #pose_pub.publish(pose_msg)
+    world_pose_pub.publish(pose_world_msg)
     # serial_handler.send_data([robot_x, robot_y])
     angle = math.degrees(robot_yaw)
-    rospy.loginfo(
-        f"Published pose: x={robot_x:.3f}, y={robot_y:.3f}, z={robot_z:.3f}, yaw={robot_yaw:.3f}, angle={angle:.3f}"
-    )
+    # rospy.loginfo(
+    #     f"Published pose: x={robot_x:.3f}, y={robot_y:.3f}, z={robot_z:.3f}, yaw={robot_yaw:.3f}, angle={angle:.3f}"
+    # )
 
 
 def odometry_callback(msg: Odometry):
@@ -52,15 +84,37 @@ def odometry_callback(msg: Odometry):
     (roll, pitch, yaw) = euler_from_quaternion(
         [orientation.x, orientation.y, orientation.z, orientation.w]
     )
-    robot_x = position.x - dx * math.cos(yaw) - dy * math.sin(yaw)
-    robot_y = position.y - dx * math.sin(yaw) + dy * math.cos(yaw)
-    robot_z = position.z
-    robot_yaw = yaw + dyaw
 
-    (robot_roll, robot_pitch, robot_yaw) = (roll, pitch, robot_yaw)
+    #angle_radians = math.radians(angle_degrees)
+    origin_position = np.array([position.x, position.y, position.z])
+    # rotation_matrix = np.array(
+    #     [
+    #         [math.cos(angle_radians), -math.sin(angle_radians), 0],
+    #         [math.sin(angle_radians), math.cos(angle_radians), 0],
+    #         [0, 0, 1],
+    #     ]
+    # )
+    # robot_position = origin_position @ rotation_matrix
+    x_car =  -position.y+dy*math.cos(math.pi/2+yaw)
+    y_car =  position.x+dy*math.sin(math.pi/2+yaw)
+    # x=x_y*math.sin(angle_radians)-dx
+    # y=x_y*math.cos(angle_radians)
+    
+    # robot_x = position.x - dx * math.cos(yaw) - dy * math.sin(yaw)
+    # robot_y = position.y - dx * math.sin(yaw) + dy * math.cos(yaw
+    # robot_z' = position.z
+    #robot_x, robot_y, robot_z = robot_position
+    # robot_yaw =  math.radians(yaw)
+    rospy.loginfo("x%fy%fyaw%F",x_car,y_car,yaw)
+
+    (robot_roll, robot_pitch, robot_yaw) = (roll, pitch, yaw)
     robot_quat = quaternion_from_euler(robot_roll, robot_pitch, robot_yaw)
 
-    publish_pose(robot_x, robot_y, robot_z, robot_quat, robot_yaw, msg.header.stamp)
+    # rospy.loginfo(
+    #     f"当前位置 x={robot_x:.3f}, y={robot_y:.3f}, z={robot_z:.3f}, yaw={robot_yaw:.3f}"
+    # )
+
+    publish_pose(x_car, y_car-dy, 0, robot_quat, robot_yaw, msg.header.stamp)
 
 
 def tf_callback(msg: TFMessage):
@@ -77,7 +131,7 @@ def tf_callback(msg: TFMessage):
     robot_x = position.x - dx * math.cos(yaw) - dy * math.sin(yaw)
     robot_y = position.y - dx * math.sin(yaw) + dy * math.cos(yaw)
     robot_z = position.z
-    robot_yaw = yaw + dyaw
+    robot_yaw = yaw + angle_degrees
 
     (robot_roll, robot_pitch, robot_yaw) = (roll, pitch, robot_yaw)
     robot_quat = quaternion_from_euler(robot_roll, robot_pitch, robot_yaw)
@@ -88,14 +142,15 @@ def tf_callback(msg: TFMessage):
 
 
 def listen():
-    global pose_pub
+    global pose_pub, world_pose_pub
     rospy.init_node("dynamic_tf_node")
     rospy.loginfo("dynamic_tf_node started")
 
     pose_pub = rospy.Publisher("/robot_pose", Odometry, queue_size=10)
+    world_pose_pub = rospy.Publisher("/robot_pose_world", Odometry, queue_size=10)
 
     rospy.Subscriber("/aft_mapped_to_init", Odometry, odometry_callback)
-    rospy.Subscriber("/tf", TFMessage, tf_callback)
+    #rospy.Subscriber("/tf", TFMessage, tf_callback)
 
     rospy.spin()
 
@@ -104,5 +159,5 @@ if __name__ == "__main__":
     try:
         listen()
     finally:
-        serial_handler.close_port()
+        # serial_handler.close_port()
         rospy.loginfo("Serial port closed.")
