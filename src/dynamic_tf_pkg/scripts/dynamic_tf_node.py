@@ -38,7 +38,7 @@ world_offect_y = 7.8
 # )
 
 # # 计算中心点在雷达坐标系中的位置
-# x1,y1,_ = np.array([dx,dy,1]) 
+# x1,y1,_ = np.array([dx,dy,1])
 
 
 def publish_pose(
@@ -68,7 +68,7 @@ def publish_pose(
     pose_world_msg.pose.pose.orientation.z = robot_quat[2]
     pose_world_msg.pose.pose.orientation.w = robot_quat[3]
 
-    #pose_pub.publish(pose_msg)
+    # pose_pub.publish(pose_msg)
     world_pose_pub.publish(pose_world_msg)
     # serial_handler.send_data([robot_x, robot_y])
     angle = math.degrees(robot_yaw)
@@ -85,7 +85,7 @@ def odometry_callback(msg: Odometry):
         [orientation.x, orientation.y, orientation.z, orientation.w]
     )
 
-    #angle_radians = math.radians(angle_degrees)
+    # angle_radians = math.radians(angle_degrees)
     origin_position = np.array([position.x, position.y, position.z])
     # rotation_matrix = np.array(
     #     [
@@ -95,17 +95,17 @@ def odometry_callback(msg: Odometry):
     #     ]
     # )
     # robot_position = origin_position @ rotation_matrix
-    x_car =  -position.y+dy*math.cos(math.pi/2+yaw)
-    y_car =  position.x+dy*math.sin(math.pi/2+yaw)
+    x_car = -position.y + dy * math.cos(math.pi / 2 + yaw)
+    y_car = position.x + dy * math.sin(math.pi / 2 + yaw)
     # x=x_y*math.sin(angle_radians)-dx
     # y=x_y*math.cos(angle_radians)
-    
+
     # robot_x = position.x - dx * math.cos(yaw) - dy * math.sin(yaw)
     # robot_y = position.y - dx * math.sin(yaw) + dy * math.cos(yaw
     # robot_z' = position.z
-    #robot_x, robot_y, robot_z = robot_position
+    # robot_x, robot_y, robot_z = robot_position
     # robot_yaw =  math.radians(yaw)
-    rospy.loginfo("x%fy%fyaw%F",x_car,y_car,yaw)
+    rospy.loginfo("x%fy%fyaw%F", x_car, y_car, yaw)
 
     (robot_roll, robot_pitch, robot_yaw) = (roll, pitch, yaw)
     robot_quat = quaternion_from_euler(robot_roll, robot_pitch, robot_yaw)
@@ -114,7 +114,7 @@ def odometry_callback(msg: Odometry):
     #     f"当前位置 x={robot_x:.3f}, y={robot_y:.3f}, z={robot_z:.3f}, yaw={robot_yaw:.3f}"
     # )
 
-    publish_pose(x_car, y_car-dy, 0, robot_quat, robot_yaw, msg.header.stamp)
+    publish_pose(x_car, y_car - dy, 0, robot_quat, robot_yaw, msg.header.stamp)
 
 
 def tf_callback(msg: TFMessage):
@@ -150,7 +150,7 @@ def listen():
     world_pose_pub = rospy.Publisher("/robot_pose_world", Odometry, queue_size=10)
 
     rospy.Subscriber("/aft_mapped_to_init", Odometry, odometry_callback)
-    #rospy.Subscriber("/tf", TFMessage, tf_callback)
+    # rospy.Subscriber("/tf", TFMessage, tf_callback)
 
     rospy.spin()
 

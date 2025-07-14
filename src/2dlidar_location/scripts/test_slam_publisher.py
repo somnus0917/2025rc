@@ -31,9 +31,7 @@ def create_test_msg(x, y, yaw_deg):
 
 def main():
     rospy.init_node("test_slam_publisher")
-    pub = rospy.Publisher(
-        "/aft_mapped_to_init", Odometry, queue_size=10
-    )
+    pub = rospy.Publisher("/aft_mapped_to_init", Odometry, queue_size=10)
     rate = rospy.Rate(1)  # 每秒发布1次
 
     x = 0.0

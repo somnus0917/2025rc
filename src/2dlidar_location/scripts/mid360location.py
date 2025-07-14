@@ -42,7 +42,7 @@ def slam_callback(msg: Odometry):
     _, _, yaw = euler_from_quaternion(
         [orientation.x, orientation.y, orientation.z, orientation.w]
     )
-    
+
     slam_position["x"] = position.x
     slam_position["y"] = position.y
     slam_position["z"] = position.z
@@ -68,6 +68,7 @@ def robot_world_callback(msg: Odometry):
     robot_position_world["z"] = position.z
     robot_position_world["yaw"] = yaw
     print(yaw)
+
 
 # def trans_position():
 #     """UDP通信：向外发送当前slam_position并接收对方位姿"""
@@ -119,7 +120,7 @@ def calculate_robot_position_from_slam(port: SerialPorter):
         (blankt["x"] - absolute_x) ** 2 + (blankt["y"] - absolute_y) ** 2
     )
 
-    target_yaw_angle =math.atan2(blankt["x"] - absolute_x, blankt["y"] - absolute_y)
+    target_yaw_angle = math.atan2(blankt["x"] - absolute_x, blankt["y"] - absolute_y)
     roll_yaw_angle = normalize_angle(
         math.radians(target_yaw_angle - math.degrees(current_yaw))
     )
@@ -132,12 +133,9 @@ def calculate_robot_position_from_slam(port: SerialPorter):
     # print(f"[SLAM定位] 还需要旋转: {roll_yaw_angle:.2f}°")
 
     # 计算传球需要的转向
-    
+
     # 发送数据
-    data2send = [
-        target_yaw_angle,
-        distance_to_basket
-    ]
+    data2send = [target_yaw_angle, distance_to_basket]
     port.send_data(data2send)
     print(f"发送数据: {data2send}")
 
