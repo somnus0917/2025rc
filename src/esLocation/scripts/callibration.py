@@ -1,5 +1,6 @@
 import rospy
-from sensor_msgs.msg import LaserScan
+from sensor_msgs.msg import LaserScan, Imu
+from tf.transformations import euler_from_quaternion, quaternion_from_euler
 from visualization_msgs.msg import Marker
 from geometry_msgs.msg import Point
 import numpy as np
@@ -12,29 +13,99 @@ from collections import deque
 class callibration:
     def __init__(self):
         self.targetAngle = {"back": 0, "left": 90, "front": 180, "right": -90}
+        self.callibrationResult = None
         self.angleOffset = 51
-        self.sub = rospy.Subscriber("/scan", LaserScan, self.filter_laser_callback)
+        self.current_angle = 0
+        self.is_calibration_active = False
+        self.calibration_in_progress = False  # 标记是否正在进行校准计算
+        self.pending_stop = False  # 标记是否有待处理的停止请求
+        
+        # 将数据话题订阅器设为None，稍后动态创建
+        self.scan_sub = None
+        self.imu_sub = None
+        
         self.pub_Maker = rospy.Publisher("/RANSACline", Marker, queue_size=1)
         self.filterMin = 0.2
         self.final_lines = []
         
-        # --- 主要修改部分：添加点云叠加相关参数 ---
-        # 设定要叠加的点云帧数，您可以根据需要修改为5或10
+        # 点云叠加相关参数
         self.num_frames_to_stack = 10
-        # 使用双端队列存储历史点云数据
         self.point_cloud_history = deque(maxlen=self.num_frames_to_stack)
         
-        # --- 保留原有的平滑处理参数，用于对最终结果进行二次平滑 ---
+        # 平滑处理参数
         self.alpha = 0.7
         self.previous_lines = None
         self.stability_threshold = 0.1
         
-        print("初始化成功")
+        print("校准系统初始化成功，等待外部信号...")
+
+    def start_calibration(self):
+        """开始校准，订阅数据话题"""
+        if self.is_calibration_active:
+            rospy.logwarn("校准已经在运行中")
+            return
+            
+        rospy.loginfo("开始校准，订阅数据话题...")
+        self.is_calibration_active = True
+        self.calibration_in_progress = False
+        self.pending_stop = False
+        
+        # 清空历史数据
+        self.point_cloud_history.clear()
+        self.previous_lines = None
+        
+        # 订阅数据话题
+        self.scan_sub = rospy.Subscriber("/scan", LaserScan, self.filter_laser_callback)
+        self.imu_sub = rospy.Subscriber("/imu", Imu, self.imuCallback)
+        
+        rospy.loginfo("校准模式已激活")
+
+    def request_stop_calibration(self):
+        """请求停止校准（不会立即停止）"""
+        if not self.is_calibration_active:
+            rospy.logwarn("校准未在运行")
+            return
+            
+        if self.calibration_in_progress:
+            rospy.loginfo("校准正在进行中，将在完成后停止...")
+            self.pending_stop = True
+        else:
+            self.stop_calibration()
+
+    def stop_calibration(self):
+        """实际停止校准"""
+        rospy.loginfo("停止校准，取消订阅数据话题...")
+        self.is_calibration_active = False
+        self.calibration_in_progress = False
+        self.pending_stop = False
+        
+        # 取消订阅
+        if self.scan_sub is not None:
+            self.scan_sub.unregister()
+            self.scan_sub = None
+        if self.imu_sub is not None:
+            self.imu_sub.unregister()
+            self.imu_sub = None
+            
+        rospy.loginfo("校准模式已停止")
+
+    def imuCallback(self, msg: Imu):
+        if not self.is_calibration_active:
+            return
+        ori = msg.orientation
+        roll, pitch, yaw = euler_from_quaternion([ori.x, ori.y, ori.z, ori.w])
+        self.current_angle = yaw
 
     def filter_laser_callback(self, msg: LaserScan):
         """
         过滤激光数据，叠加多帧点云，并拟合直线
         """
+        if not self.is_calibration_active:
+            return
+            
+        # 标记开始校准计算
+        self.calibration_in_progress = True
+        
         # 先保存原始数据用于后续参考角度计算
         original_angles = np.arange(msg.angle_min, msg.angle_max, msg.angle_increment)
         original_ranges = np.array(msg.ranges)
@@ -58,18 +129,23 @@ class callibration:
         y = ranges * np.sin(angles)
         points = np.vstack((x, y)).T
         
-        # --- 主要修改部分：将当前帧的点云存入历史队列 ---
+        # 将当前帧的点云存入历史队列
         self.point_cloud_history.append(points)
         
-        # --- 检查是否收集了足够的数据帧 ---
+        # 检查是否收集了足够的数据帧
         if len(self.point_cloud_history) < self.num_frames_to_stack:
             rospy.loginfo(f"正在收集数据帧用于叠加... {len(self.point_cloud_history)}/{self.num_frames_to_stack}")
+            self.calibration_in_progress = False
+            
+            # 检查是否有待处理的停止请求
+            if self.pending_stop:
+                self.stop_calibration()
             return
             
-        # --- 将队列中的所有点云叠加成一个大的点云 ---
+        # 将队列中的所有点云叠加成一个大的点云
         combined_points = np.vstack(list(self.point_cloud_history))
         
-        # --- 基于叠加后的密集点云进行直线拟合 ---
+        # 基于叠加后的密集点云进行直线拟合
         current_lines = self.fit_two_orthogonal_lines(combined_points)
         
         if current_lines is not None:
@@ -86,6 +162,7 @@ class callibration:
                     distance = abs(intercept) / math.sqrt(slope**2 + 1)
                     rospy.loginfo(f"Line {idx}: 距离雷达中心的垂直距离为 {distance:.3f} 米")
                     
+                
                 # 找出最靠近原点的那条直线（视为"后墙"）
                 distances = []
                 for slope, intercept, _ in self.final_lines:
@@ -94,21 +171,43 @@ class callibration:
 
                 rear_idx = np.argmin(distances)
                 rear_line = self.final_lines[rear_idx]
+                side_idx = 1 - rear_idx
+                side_line = self.final_lines[side_idx]
 
                 # 修正参考角度计算
                 ref_angle_deg = self.targetAngle["back"] + self.angleOffset
                 ref_angle_rad = np.deg2rad(ref_angle_deg)
-                
+
                 # 使用原始数据计算参考角度的激光距离
                 ref_range = self.get_laser_range_at_angle(msg, ref_angle_rad)
-                
+
                 if ref_range is not None:
                     rospy.loginfo(f"参考角度: {ref_angle_deg}°, 激光距离: {ref_range:.3f}m")
                     yaw_offset_deg, direction = self.compute_yaw_offset(rear_line, ref_range)
                     if yaw_offset_deg is not None:
                         rospy.loginfo(f"估计yaw偏转角: {yaw_offset_deg:.2f}°，方向: {direction}")
+
+                        y = distances[rear_idx]
+                        x = distances[side_idx]
+                        yaw_offset_deg = 0.0
+                        self.callibrationResult = {
+                            "x": x,
+                            "y": y,
+                            "yaw_degree": yaw_offset_deg
+                        }
+                        rospy.loginfo(f"校准结果已保存: {self.callibrationResult}")
                 else:
                     rospy.logwarn(f"无法获取参考角度 {ref_angle_deg}° 的激光距离")
+
+        # 校准计算完成
+        self.calibration_in_progress = False
+        
+        # 检查是否有待处理的停止请求
+        if self.pending_stop:
+            self.stop_calibration()
+
+    def get_result(self):
+        return self.callibrationResult
 
     def get_laser_range_at_angle(self, msg, target_angle_rad):
         """
@@ -116,7 +215,7 @@ class callibration:
         """
         # 确保角度在有效范围内
         if target_angle_rad < msg.angle_min or target_angle_rad > msg.angle_max:
-            rospy.logwarn(f"目标角度 {np.rad2deg(target_angle_rad):.1f}° 超出激光扫描范围 [{np.rad2deg(msg.angle_min):.1f}°, {np.rad2deg(msg.max_angle):.1f}°]")
+            rospy.logwarn(f"目标角度 {np.rad2deg(target_angle_rad):.1f}° 超出激光扫描范围 [{np.rad2deg(msg.angle_min):.1f}°, {np.rad2deg(msg.angle_max):.1f}°]")
             return None
         
         # 计算索引
@@ -248,7 +347,6 @@ class callibration:
             rospy.logwarn("Split-Merge未能找到正交线对")
             return None
 
-    
     def compute_yaw_offset(self, line, laser_distance):
         """
         根据一条直线和某个方向的激光测距，计算yaw偏转角及方向
@@ -311,12 +409,12 @@ class callibration:
 
             self.pub_Maker.publish(marker)
 
-if __name__ == "__main__":
-    rospy.init_node("laser_line_calibration_node")
-    rate = rospy.Rate(5)
-    try:
-        callibration()
-        rospy.spin()
-        rate.sleep()
-    except rospy.ROSInterruptException:
-        pass
+    def get_calibration_status(self):
+        """获取校准状态信息"""
+        return {
+            'is_active': self.is_calibration_active,
+            'in_progress': self.calibration_in_progress,
+            'pending_stop': self.pending_stop,
+            'frames_collected': len(self.point_cloud_history),
+            'frames_needed': self.num_frames_to_stack
+        }

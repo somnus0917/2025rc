@@ -5,6 +5,7 @@ from sensor_msgs.msg import Imu
 import math
 from tf.transformations import euler_from_quaternion, quaternion_from_euler
 import time
+import threading
 
 current_radian = 0
 
@@ -15,6 +16,9 @@ class SerialPorter:
         self.baudrate = baudrate
         self.timeout = timeout
         self.ser = None
+        self._recv_thread = None
+        self._running = False
+        self.last_bool = None  # 存储最近接收到的布尔值
 
     def open_port(self):
         try:
@@ -25,6 +29,9 @@ class SerialPorter:
             print("串口无法打开")
 
     def close_port(self):
+        self._running = False
+        if self._recv_thread and self._recv_thread.is_alive():
+            self._recv_thread.join()
         if self.ser:
             self.ser.close()
             print(f"串口{self.port}成功关闭")
@@ -36,33 +43,40 @@ class SerialPorter:
             data_body = b"".join(struct.pack("f", x) for x in send_data)
             full_data = frame_head + data_body + frame_tail
             self.ser.write(full_data)
-            print(len(full_data))
             print("发送了:", full_data.hex())
 
+    def _receive_loop(self):
+        while self._running and self.ser and self.ser.is_open:
+            try:
+                if self.ser.in_waiting >= 3:
+                    head = self.ser.read(1)
+                    if head != b'\x0A':
+                        continue
 
-def normalize_angle(angle):
-    """将角度归一化到 [-pi, pi]"""
-    return math.atan2(math.sin(angle), math.cos(angle))
+                    bool_byte = self.ser.read(1)
+                    tail = self.ser.read(1)
+                    if tail != b'\x0B':
+                        continue
 
+                    bool_value = bool_byte == b'\x01'  # 0x01为True， 0x00为False
+                    self.last_bool = bool_value
+                    print(f"接收到布尔值: {bool_value}")
+            except Exception as e:
+                print(f"接收异常: {e}")
 
-def test_send_data(send_data):
-    port = SerialPorter("/dev/ttyUSB0")
-    port.open_port()
-    frame_head = bytes([0x0A])  # 帧头，帧尾
-    frame_tail = bytes([0x0B])
-    data_body = b"".join(
-        struct.pack("f", x) for x in send_data
-    )  # 'f' 格式表示浮动点数   一个浮点数会打包成四个byte
-    #    // 方法一：用 float 指针强制转换
-    #    float value;
-    #    memcpy(&value, rx_buffer, sizeof(float));
-    full_data = frame_head + data_body + frame_tail
-    while True:
-        port.send_data(full_data)
-        print(len(full_data))
-        print("发送了:", full_data.hex())
-        time.sleep(0.1)
-    port.close_port()
+    def start_receiving(self):
+        if not self.ser or not self.ser.is_open:
+            print("串口未打开")
+            return
+
+        self._running = True
+        self._recv_thread = threading.Thread(target=self._receive_loop, daemon=True)
+        self._recv_thread.start()
+        print("接收线程已启动")
+
+    def get_latest_bool(self):
+        return self.last_bool
+
 
 
 def imu_callback(msg):
