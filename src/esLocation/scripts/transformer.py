@@ -1,83 +1,83 @@
 import rospy
 from nav_msgs.msg import Odometry
-from tf2_msgs.msg import TFMessage
 from tf.transformations import euler_from_quaternion, quaternion_from_euler
 import math
 import numpy as np
 
-world_pose_pub = None
-self_offset = {"x": 0.0, "y": 0.3, "z": 0.0, "yaw_degree": -90.0}
 
-world_static_offset = {"x": 0.36, "y": 7.8, "yaw_degree": 0.0}
+class WorldPoseTransformer:
+    def __init__(self):
+        # 参数设置
+        self.self_offset = {"x": 0.0, "y": 0.3, "z": 0.0, "yaw_degree": -90.0}
+        self.world_static_offset = {"x": 0.36, "y": 7.8, "yaw_degree": 0.0}
 
+        # 初始化发布器
+        self.world_pose_pub = rospy.Publisher("/robot_pose_world", Odometry, queue_size=10)
 
-def publish_pose(robot_x, robot_y, robot_z, robot_quat, stamp, frame_id="robot2world"):
-    global world_pose_pub
-    pose_world_msg = Odometry()
-    pose_world_msg.header.stamp = stamp
-    pose_world_msg.header.frame_id = frame_id
-    pose_world_msg.pose.pose.position.x = robot_x + world_static_offset["x"]
-    pose_world_msg.pose.pose.position.y = robot_y + world_static_offset["y"]
-    pose_world_msg.pose.pose.position.z = robot_z
-    pose_world_msg.pose.pose.orientation.x = robot_quat[0]
-    pose_world_msg.pose.pose.orientation.y = robot_quat[1]
-    pose_world_msg.pose.pose.orientation.z = robot_quat[2]
-    pose_world_msg.pose.pose.orientation.w = robot_quat[3]
-    world_pose_pub.publish(pose_world_msg)
+        # 初始化节点
+        rospy.init_node("dynamic_tf_node")
+        rospy.loginfo("dynamic_tf_node started")
 
-
-def odometry_callback(msg: Odometry):
-    position = msg.pose.pose.position
-    orientation = msg.pose.pose.orientation
-
-    (roll, pitch, yaw) = euler_from_quaternion(
-        [orientation.x, orientation.y, orientation.z, orientation.w]
-    )
-    origin_position = np.array([position.x, position.y, position.z])
-
-    x_car = -position.y + self_offset["x"] * math.cos(math.pi / 2 + yaw)
-    y_car = position.x + self_offset["y"] * math.sin(math.pi / 2 + yaw)
-
-    x_self = x_car - self_offset["x"]
-    y_self = y_car - self_offset["y"]
-
-    (robot_roll, robot_pitch, robot_yaw) = (roll, pitch, yaw)
-    x_self2world = x_self + world_static_offset["x"]
-    y_self2world = y_self + world_static_offset["y"]
-    (robot2world_roll, robot2world_pitch, robot2world_yaw) = (
-        robot_roll,
-        robot_pitch,
-        robot_yaw + math.radians(world_static_offset["yaw_degree"]),
-    )
-
-    robot2world_quat = quaternion_from_euler(
-        robot2world_roll, robot2world_pitch, robot2world_yaw
-    )
-
-    # rospy.loginfo(
-    #     f"当前位置 x={x_self2world:.3f}, y={y_self2world:.3f}, yaw={math.degrees(robot2world_yaw):.3f}"
-    # )
-
-    publish_pose(
-        x_self2world, y_self2world, 0, robot2world_quat, robot_yaw, msg.header.stamp
-    )
+        # 订阅 odometry 消息
+        rospy.Subscriber("/aft_mapped_to_init", Odometry, self.odometry_callback)
+    
+    def set_world_offset(self, x=None, y=None, yaw_degree=None):
+        """动态设置 world_static_offset 的值"""
+        if x == None or y == None or yaw_degree == None:
+            rospy.logwarn("输入世界偏移数值有问题")
+        else:
+            self.world_static_offset["x"] = x
+            self.world_static_offset["y"] = y
+            self.world_static_offset["yaw_degree"] = yaw_degree
+        rospy.loginfo(f"world_static_offset updated: {self.world_static_offset}")
 
 
-def listen():
-    global world_pose_pub
-    rospy.init_node("dynamic_tf_node")
-    rospy.loginfo("dynamic_tf_node started")
+    def publish_pose(self, robot_x, robot_y, robot_z, robot_quat, stamp, frame_id="robot2world"):
+        pose_world_msg = Odometry()
+        pose_world_msg.header.stamp = stamp
+        pose_world_msg.header.frame_id = frame_id
+        pose_world_msg.pose.pose.position.x = robot_x + self.world_static_offset["x"]
+        pose_world_msg.pose.pose.position.y = robot_y + self.world_static_offset["y"]
+        pose_world_msg.pose.pose.position.z = robot_z
+        pose_world_msg.pose.pose.orientation.x = robot_quat[0]
+        pose_world_msg.pose.pose.orientation.y = robot_quat[1]
+        pose_world_msg.pose.pose.orientation.z = robot_quat[2]
+        pose_world_msg.pose.pose.orientation.w = robot_quat[3]
+        self.world_pose_pub.publish(pose_world_msg)
 
-    world_pose_pub = rospy.Publisher("/robot_pose_world", Odometry, queue_size=10)
+    def odometry_callback(self, msg: Odometry):
+        position = msg.pose.pose.position
+        orientation = msg.pose.pose.orientation
 
-    rospy.Subscriber("/aft_mapped_to_init", Odometry, odometry_callback)
-    # rospy.Subscriber("/tf", TFMessage, tf_callback)
+        # 转换为欧拉角
+        (roll, pitch, yaw) = euler_from_quaternion(
+            [orientation.x, orientation.y, orientation.z, orientation.w]
+        )
 
-    rospy.spin()
+        # 坐标变换：local odom → base_link
+        x_car = -position.y + self.self_offset["x"] * math.cos(math.pi / 2 + yaw)
+        y_car = position.x + self.self_offset["y"] * math.sin(math.pi / 2 + yaw)
+        x_self = x_car - self.self_offset["x"]
+        y_self = y_car - self.self_offset["y"]
+
+        # 添加 yaw 偏置
+        robot2world_yaw = yaw + math.radians(self.world_static_offset["yaw_degree"])
+
+        # 生成四元数
+        robot2world_quat = quaternion_from_euler(roll, pitch, robot2world_yaw)
+
+        # 发布转换后的 pose
+        self.publish_pose(
+            x_self, y_self, 0, robot2world_quat, msg.header.stamp
+        )
+
+    def start(self):
+        rospy.spin()
 
 
 if __name__ == "__main__":
     try:
-        listen()
+        transformer = WorldPoseTransformer()
+        transformer.start()
     finally:
-        rospy.loginfo("Serial port closed.")
+        rospy.loginfo("WorldPoseTransformer node exited.")
