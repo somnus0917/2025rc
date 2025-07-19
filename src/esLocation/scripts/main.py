@@ -23,7 +23,9 @@ def radar2absolute(x_radar, y_radar, x_offset, y_offset, theta0):
     """
     cos_theta0 = np.cos(theta0)
     sin_theta0 = np.sin(theta0)
-    x_abs = x_offset + x_radar * cos_theta0
+    x_abs = x_offset + x_radar * cos_theta0 - y_radar * cos_theta0
+    y_abs = y_offset + x_radar * sin_theta0 + y_radar * cos_theta0
+    return x_abs, y_abs
 
 
 def main():
