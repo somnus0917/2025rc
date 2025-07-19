@@ -50,15 +50,15 @@ class SerialPorter:
             try:
                 if self.ser.in_waiting >= 3:
                     head = self.ser.read(1)
-                    if head != b'\x0A':
+                    if head != b"\x0a":
                         continue
 
                     bool_byte = self.ser.read(1)
                     tail = self.ser.read(1)
-                    if tail != b'\x0B':
+                    if tail != b"\x0b":
                         continue
 
-                    bool_value = bool_byte == b'\x01'  # 0x01为True， 0x00为False
+                    bool_value = bool_byte == b"\x01"  # 0x01为True， 0x00为False
                     self.last_bool = bool_value
                     print(f"接收到布尔值: {bool_value}")
             except Exception as e:
@@ -76,7 +76,6 @@ class SerialPorter:
 
     def get_latest_bool(self):
         return self.last_bool
-
 
 
 def imu_callback(msg):
