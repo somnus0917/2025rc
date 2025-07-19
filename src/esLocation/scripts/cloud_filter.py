@@ -30,8 +30,8 @@ class PointCloudProcessor:
         # self.result_pub = rospy.Publisher("result", Int32, queue_size=10)
         self.center = [0,0,0]
         rospy.Subscriber("/aft_mapped_to_init", Odometry, self.calculate_pose)
-        self.port = SerialPorter("/dev/serial_send")
-        self.port.open_port()
+        # self.port = SerialPorter("/dev/serial_send")
+        # self.port.open_port()
         self.selfOffset = [0.0, 0.3]
 
 
@@ -57,7 +57,7 @@ class PointCloudProcessor:
         turn_angle = -yaw - target_yaw
         # 水平距离（不考虑z轴）
         distance = math.hypot(dx, dy) - 0.3
-        self.port.send_data([x1,y1,x2,y2,turn_angle,distance])
+        # self.port.send_data([x1,y1,x2,y2,turn_angle,distance])
         # int_msg = Int32()
         # int_msg.data = 1
         # self.result_pub.publish(int_msg)
@@ -485,4 +485,5 @@ if __name__ == '__main__':
         processor = PointCloudProcessor()
         rospy.spin()
     finally:
-        processor.port.close_port()
+        # processor.port.close_port()
+        rospy.loginfo("tuichu")
