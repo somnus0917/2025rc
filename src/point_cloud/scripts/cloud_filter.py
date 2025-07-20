@@ -13,38 +13,47 @@ from scipy.spatial import cKDTree
 from tf.transformations import euler_from_quaternion, quaternion_from_euler
 import math
 from port import SerialPorter
+from std_msgs.msg import Int32
+max_position_x = 0
+min_position_x = 1000
 
 class PointCloudProcessor:
     def __init__(self):
         self.filter_cloud_pub = rospy.Publisher("/cloud_filtered", PointCloud2, queue_size=1)
         rospy.Subscriber("/cloud_registered", PointCloud2, self.callback)
-        self.buffer = deque(maxlen=150)  
+        self.buffer = deque(maxlen=300)  
 
         self.line_inlier_pub = rospy.Publisher("/line_inliers", PointCloud2, queue_size=1)
         self.line_marker_pub = rospy.Publisher("/fitted_lines_marker", Marker, queue_size=10)
         self.point_pub = rospy.Publisher('/basketball_center_point', PointStamped, queue_size=10)
         self.mag_header = None
         self.marker_pub = rospy.Publisher("visualization_marker", Marker, queue_size=1)
+        # self.result_pub = rospy.Publisher("result", Int32, queue_size=10)
         self.center = [0,0,0]
         rospy.Subscriber("/aft_mapped_to_init", Odometry, self.calculate_pose)
-        self.port = SerialPorter("/dev/ttyUSB0")
+        self.port = SerialPorter("/dev/serial_send")
         self.port.open_port()
-        self.corners_cjkc = None
-        self.use_auto_bbox = False
-        self.d_offect = 0.3
+        self.selfOffset = [0.0, 0.3]
+
 
     def calculate_pose(self,msg:Odometry):
+        global min_position_x,max_position_x
         position = msg.pose.pose.position
         orientation = msg.pose.pose.orientation
-
+        print(f"positionY{position.x:.3f},||||||||X{position.y:.3f}")
+        
+        if position.x > max_position_x:
+            max_position_x = position.x
+        if position.x < min_position_x:
+            min_position_x = position.x
+        print(f"max_x{max_position_x}, min_x{min_position_x}")
         (roll, pitch, yaw) = euler_from_quaternion(
             [orientation.x, orientation.y, orientation.z, orientation.w]
         )
 
         # 坐标转换：将原始 (x, y, z) 转换为 (-y, x, z)
-        x1 = -position.y -math.sin(yaw) * self.d_offect
-        y1 = position.x + math.cos(yaw) * self.d_offect
-        # print(f"当前位置{x1:.3f},{y1:.3f}")
+        x1 = -position.y - self.selfOffset[1] * np.sin(yaw)
+        y1 = position.x + self.selfOffset[1] * np.cos(yaw)
         z1 = position.z
         transformed_position = (x1, y1, z1)
         x2, y2, z2 = self.center
@@ -52,15 +61,21 @@ class PointCloudProcessor:
         # 方向向量（x正向为0°，逆时针为正）
         dx = x2 - x1
         dy = y2 - y1
-        target_yaw = math.atan2(dy, dx)  # 单位：弧度
-
+        target_yaw = math.pi / 2 - math.atan2(dy, dx)  # 单位：弧度
+        turn_angle = -yaw - target_yaw
         # 水平距离（不考虑z轴）
         distance = math.hypot(dx, dy) - 0.36
-        self.port.send_data([x1,y1,x2,y2,target_yaw,distance])
+        self.port.send_data([x1,y1,x2,y2,turn_angle,distance])
+        # int_msg = Int32()
+        # int_msg.data = 1
+        # self.result_pub.publish(int_msg)
+
         # 打印或保存结果
+        rospy.loginfo(f"dx{dx:.2f}, dy{dy:.2f}")
+
         # rospy.loginfo(f"当前坐标: ({x1:.2f}, {y1:.2f}, {z1:.2f})")
         # rospy.loginfo(f"目标坐标: ({x2:.2f}, {y2:.2f}, {z2:.2f})")
-        rospy.loginfo(f"目标角度（rad）: {target_yaw:.3f}，角度（°）: {math.degrees(target_yaw):.2f}")
+        rospy.loginfo(f"目标角度: {math.degrees(target_yaw):.3f}，角度（°）: {math.degrees(yaw):.2f},还要转的角度{math.degrees(turn_angle):.2f}")
         rospy.loginfo(f"水平距离: {distance:.2f}")
 
 
@@ -144,9 +159,9 @@ class PointCloudProcessor:
         z_vals = points[:, 2]
 
         # 按比例选取 20% ~ 80% 之间的值作为内矩形边界
-        x_min, x_max = np.percentile(x_vals, [10, 90])
-        y_min, y_max = np.percentile(y_vals, [10, 90])
-        z_min, z_max = np.percentile(z_vals, [10, 90])
+        x_min, x_max = np.percentile(x_vals, [25, 85])
+        y_min, y_max = np.percentile(y_vals, [25, 85])
+        z_min, z_max = np.percentile(z_vals, [30, 80])
 
         if x_max - x_min < 1e-3 or z_max - z_min < 1e-3:
             rospy.logwarn("内矩形边界过小，可能异常")
@@ -196,16 +211,7 @@ class PointCloudProcessor:
     
         # 按照排列顺序：右上、左上、左下、右下
         right_top, left_top, left_bottom, right_bottom = corners_np
-        self.corners_cjkc = corners
-
-        # 判断一下这个corners的正确度
-        ok,width,height =self.is_standard_backboard(right_top, left_top, left_bottom, right_bottom)
-        if ok:
-            # print(f"✅ 尺寸符合标准篮板：宽 {width:.3f} m，高 {height:.3f} m")
-            self.use_auto_bbox = True
-        else:
-            self.use_auto_bbox =False
-
+        
         # 根据你的代码，A=右上，B=左上，C=左下，D=右下
         A = right_top     # 右上
         B = left_top      # 左上  
@@ -225,11 +231,11 @@ class PointCloudProcessor:
         
         # 底边中点 (右下和右上的中点)
         bottom_mid = (C + D) / 2.0
-        #print(f"底边中点 (右上+右下)/2: {bottom_mid}")
+        # print(f"底边中点 (右上+右下)/2: {bottom_mid}")
         
         # 偏移：前方22cm + z方向向下10cm
-        offset_vec = normal_vec * 0.325
-        #print(f"偏移量:{offset_vec}")
+        offset_vec = normal_vec * 0.345
+        # print(f"偏移量:{offset_vec}")
         
 
 
@@ -247,29 +253,6 @@ class PointCloudProcessor:
         self.publish_rectangle_marker(corners, basket_center,marker_id=0)
 
 
-    def is_standard_backboard(self,right_top, left_top, left_bottom, right_bottom, width_std=1.8, height_std=1.05, tolerance=0.2):
-        """
-        根据四个角点判断是否为标准篮板尺寸（1.8m x 1.05m）
-        :param right_top: 右上角 (x,y,z)
-        :param left_top: 左上角 (x,y,z)
-        :param left_bottom: 左下角 (x,y,z)
-        :param right_bottom: 右下角 (x,y,z)
-        :return: (bool 是否符合, 实际宽度, 实际高度)
-        """
-        # 计算宽度（top边和bottom边平均）
-        width_top = np.linalg.norm(np.array(right_top) - np.array(left_top))
-        width_bottom = np.linalg.norm(np.array(right_bottom) - np.array(left_bottom))
-        width = (width_top + width_bottom) / 2
-
-        # 计算高度（左边和右边平均）
-        height_left = np.linalg.norm(np.array(left_top) - np.array(left_bottom))
-        height_right = np.linalg.norm(np.array(right_top) - np.array(right_bottom))
-        height = (height_left + height_right) / 2
-
-        width_ok = abs(width - width_std) <= tolerance
-        height_ok = abs(height - height_std) <= tolerance
-
-        return width_ok and height_ok, width, height
 
     def fit_rectangle_center_fixed_y(self, points, outlier_threshold=0.1):
         """
@@ -410,95 +393,31 @@ class PointCloudProcessor:
 
     def callback(self, msg):
         # points_list = list(pc2.read_points(msg, field_names=("x", "y", "z"), skip_nans=True))
-        # points_list =[(-y, x, z) for x, y, z in pc2.read_points(msg, field_names=("x", "y", "z"), skip_nans=True)]
-
-        # if len(points_list) == 0:
-        #     rospy.logwarn("收到空点云")
-        #     return
-        # self.mag_header = msg.header
-        # points_np = np.array(points_list, dtype=np.float32)
-        # # 增加点云筛选逻辑，不直接累加当前点云
-        # self.buffer.append(points_np)
-
-        # if len(self.buffer) < 1:
-        #     return
-
-        # all_points = np.vstack(self.buffer)
-
-        # cloud = pcl.PointCloud()
-        # cloud.from_array(all_points)
-        # x_range=(0, 5)
-        # y_range=(5, 7)
-        # z_range=(0.3, 2)
-        # cropped = self.crop_box_filter(cloud, x_range,y_range,z_range)
-        # self.fit_center(cropped,x_range,y_range,z_range)
-
-        # ros_cloud = pc2.create_cloud_xyz32(self.mag_header, cropped.to_array().tolist())
-        # self.filter_cloud_pub.publish(ros_cloud)   
-         # 原始点云读取，并进行坐标变换
-        points_list = [(-y, x, z) for x, y, z in pc2.read_points(msg, field_names=("x", "y", "z"), skip_nans=True)]
+        points_list =[(-y, x, z) for x, y, z in pc2.read_points(msg, field_names=("x", "y", "z"), skip_nans=True)]
 
         if len(points_list) == 0:
             rospy.logwarn("收到空点云")
             return
-
+        self.mag_header = msg.header
         points_np = np.array(points_list, dtype=np.float32)
+        self.buffer.append(points_np)
 
-        # Step 1: 使用crop_box_filter裁剪点云（剔除不可见/遮挡区域）
-        cloud = pcl.PointCloud()
-        cloud.from_array(points_np)
-
-
-        if self.use_auto_bbox and self.corners_cjkc is not None and len(self.corners_cjkc) == 4:
-            right_top, left_top, left_bottom, right_bottom = self.corners_cjkc
-
-            offect_x,offect_y,offect_z = 0.1,0.1,0.1
-            # X方向取左右中点，向外扩0.1
-            x_min = (left_bottom[0] + left_top[0]) / 2 - offect_x
-            x_max = (right_bottom[0] + right_top[0]) / 2 + offect_x
-
-            # Y方向取前后中点，向外扩0.2
-            y_min = (left_bottom[1] + left_top[1]) / 2 - offect_y
-            y_max = (right_bottom[1] + right_top[1]) / 2 + offect_y
-
-            # Z方向取底部平均值±0.1
-            z_min = (left_bottom[2]+right_bottom[2])/2-offect_z
-            z_max = (left_top[2]+left_top[2])/2+offect_z
-
-            x_range = (x_min, x_max)
-            y_range = (y_min, y_max)
-            z_range = (z_min, z_max)
-        else:
-            # 默认固定裁剪框
-            x_range = (-2, 3)
-            y_range = (5, 7)
-            z_range = (0.3, 2)
-        # print(f"x_range{x_range},y_range{y_range},z_range{z_range}")
-        cropped = self.crop_box_filter(cloud, x_range, y_range, z_range)
-        # Step 2: 检查裁剪后是否还有有效点
-        if cropped.size == 0:
-            rospy.logwarn("裁剪后无有效点，忽略该帧")
+        if len(self.buffer) < 1:
             return
-        
-        cropped_np = cropped.to_array()
-        # rospy.loginfo(f"裁剪后点云数量: {cropped_np.shape[0]}")
 
-        # 点云数量少于30，直接忽略该帧
-        if cropped_np.shape[0] <30:
-            return
-        
-        # Step 3: 将筛选后的点云加入 buffer
-        self.buffer.append(cropped)
-
-        # Step 4: 拼接历史所有帧进行进一步处理
         all_points = np.vstack(self.buffer)
 
-        merged_cloud = pcl.PointCloud()
-        merged_cloud.from_array(all_points)
+        cloud = pcl.PointCloud()
+        cloud.from_array(all_points)
+        x_range=(-2, 2)
+        y_range=(5, 7)
+        z_range=(0.5, 2)
+        cropped = self.crop_box_filter(cloud, x_range,y_range,z_range)
+        self.fit_center(cropped,x_range,y_range,z_range)
 
-        # Step 5: 拟合中心点
-        self.mag_header = msg.header
-        self.fit_center(merged_cloud, x_range, y_range, z_range)
+        # ros_cloud = pc2.create_cloud_xyz32(self.mag_header, cropped.to_array().tolist())
+        # self.filter_cloud_pub.publish(ros_cloud)   
+
 
     def publish_rectangle_marker(self,corners, center, marker_id=0):
         """
@@ -567,10 +486,13 @@ class PointCloudProcessor:
 
         # 发布
         self.marker_pub.publish(marker_box)
-        # self.marker_pub.publish(marker_diag)
-        # self.marker_pub.publish(marker_center)
+        self.marker_pub.publish(marker_diag)
+        self.marker_pub.publish(marker_center)
 
 if __name__ == '__main__':
-    rospy.init_node("cloud_cropper_node", anonymous=True)
-    processor = PointCloudProcessor()
-    rospy.spin()
+    try:
+        rospy.init_node("cloud_cropper_node", anonymous=True)
+        processor = PointCloudProcessor()
+        rospy.spin()
+    finally:
+        processor.port.close_port()
