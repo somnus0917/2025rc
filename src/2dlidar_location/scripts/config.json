@@ -1,0 +1,35 @@
+{
+    "server": {
+        "name": "UDPServer-B",
+        "local_host": "0.0.0.0",
+        "local_port": 8888,
+        "heartbeat_interval": 5.0,
+        "data_exchange_interval": 10.0,
+        "socket_timeout": 1.0,
+        "max_buffer_size": 1024
+    },
+    "remotes": [
+        {
+            "name": "UDPServer-A",
+            "host": "192.168.0.106",
+            "port": 8889,
+            "enabled": true
+        }
+    ],
+    "logging": {
+        "level": "INFO",
+        "log_dir": "logs",
+        "file_enabled": false,
+        "file_level": "DEBUG",
+        "file_format": "%(asctime)s - %(name)s - %(levelname)s - %(message)s",
+        "console_enabled": true,
+        "console_level": "INFO",
+        "console_format": "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
+    },
+    "features": {
+        "heartbeat_enabled": true,
+        "data_exchange_enabled": true,
+        "auto_reconnect": true,
+        "status_display_interval": 30
+    }
+}

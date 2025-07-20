@@ -71,18 +71,3 @@ def imu_callback(msg):
 
     current_radian=yaw
 
-def main():
-    rospy.init_node("test_send")
-    rospy.Subscriber("/imu",Imu,imu_callback)
-    rate=rospy.Rate(2)
-    test_data=[]
-    port=SerialPorter()
-    port.open_port()
-
-    while not rospy.is_shutdown():
-        test_data=[]
-        test_data.append(10.78)
-        test_data.append(current_radian)
-        port.send_data(test_data)
-
-main()
