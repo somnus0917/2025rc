@@ -34,7 +34,8 @@ class PointCloudProcessor:
         self.port.open_port()
         self.corners_cjkc = None
         self.use_auto_bbox = False
-        self.d_offset = 0.3
+        self.dX_offset = 0.2012
+        self.dY_offset = -0.2361
 
     def calculate_pose(self,msg:Odometry):
         position = msg.pose.pose.position
@@ -45,8 +46,11 @@ class PointCloudProcessor:
         )
 
         # 坐标转换：将原始 (x, y, z) 转换为 (-y, x, z)
-        x1 = -position.y -math.sin(yaw)*self.d_offset
-        y1 = position.x + math.cos(yaw)*self.d_offset
+        offset_global_x = math.cos(yaw) * self.dX_offset + math.sin(yaw) * self.dY_offset
+        offset_global_y = math.sin(yaw) * self.dX_offset - math.cos(yaw) * self.dY_offset   
+
+        x1 = -position.y - offset_global_x
+        y1 = position.x - offset_global_y
         z1 = position.z
         transformed_position = (x1, y1, z1)
         x2, y2, z2 = self.center
