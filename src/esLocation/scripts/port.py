@@ -39,7 +39,7 @@ class SerialPorter:
     
     def send_data(self, send_data):
         if self.ser and self.ser.is_open:
-            self.ser.reset_input_buffer()
+            #self.ser.reset_input_buffer()
             frame_head = bytes([0x0A])
             frame_tail = bytes([0x0B])
             data_body = b"".join(struct.pack("f", x) for x in send_data)

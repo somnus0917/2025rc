@@ -20,7 +20,7 @@ class PointCloudProcessor:
     def __init__(self):
         self.filter_cloud_pub = rospy.Publisher("/cloud_filtered", PointCloud2, queue_size=1)
         rospy.Subscriber("/cloud_registered", PointCloud2, self.callback)
-        self.buffer = deque(maxlen=150)  
+        self.buffer = deque(maxlen=300)  
 
         self.line_inlier_pub = rospy.Publisher("/line_inliers", PointCloud2, queue_size=1)
         self.line_marker_pub = rospy.Publisher("/fitted_lines_marker", Marker, queue_size=10)
@@ -453,9 +453,9 @@ class PointCloudProcessor:
             # 默认固定裁剪框
             x_range = (-2, 2)
             y_range = (5, 7)
-            z_range = (0.3, 2)
+            z_range = (1.5, 3)
         
-        print(f"x_range{x_range},y_range{y_range},z_range{z_range}")
+        # print(f"x_range{x_range},y_range{y_range},z_range{z_range}")
         cropped = self.crop_box_filter(cloud, x_range, y_range, z_range)
         
         # Step 2: 检查裁剪后是否还有有效点
@@ -540,7 +540,7 @@ class PointCloudProcessor:
                 rospy.loginfo("内矩形尺寸过小")
                 return False
 
-            # 构造内矩形范围
+            # 构造内矩形范围np
             x_range_inner = (x_min, x_max)
             y_range_inner = (y_min, y_max)
             z_range_inner = (z_min, z_max)
