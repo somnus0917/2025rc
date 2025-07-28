@@ -61,7 +61,7 @@ class PointCloudProcessor:
         target_yaw = math.pi / 2 - math.atan2(dy, dx)  # 单位：弧度
         turn_angle = -yaw - target_yaw
         # 水平距离（不考虑z轴）
-        distance = math.hypot(dx, dy) - 0.36
+        distance = math.hypot(dx, dy) - 0.308
         pub_msg = Float32MultiArray()
         pub_msg.layout = MultiArrayLayout()
         pub_msg.data = [x1,y1,x2,y2,turn_angle,distance]
@@ -236,7 +236,7 @@ class PointCloudProcessor:
         bottom_mid = (C + D) / 2.0
         
         # 偏移：前方22cm + z方向向下10cm
-        offset_vec = normal_vec * 0.345
+        offset_vec = normal_vec * 0.375
         # print(f"偏移量:{offset_vec}")
         
 
