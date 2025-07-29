@@ -49,12 +49,13 @@ class PointCloudProcessor:
         offset_global_x = math.cos(yaw) * self.dX_offset + math.sin(yaw) * self.dY_offset
         offset_global_y = math.sin(yaw) * self.dX_offset - math.cos(yaw) * self.dY_offset   
 
-        x1 = -position.y - offset_global_x
-        y1 = position.x - offset_global_y
+        # x1 = -position.y - offset_global_x
+        # y1 = position.x - offset_global_y
+        x1 = position.x
+        y1 = position.y
         z1 = position.z
         transformed_position = (x1, y1, z1)
         x2, y2, z2 = self.center
-
         # 方向向量（x正向为0°，逆时针为正）
         dx = x2 - x1
         dy = y2 - y1
@@ -70,7 +71,7 @@ class PointCloudProcessor:
         rospy.loginfo(f"当前坐标: ({x1:.2f}, {y1:.2f}, {z1:.2f})")
         rospy.loginfo(f"目标坐标: ({x2:.2f}, {y2:.2f}, {z2:.2f})")
         rospy.loginfo(f"目标角度: {math.degrees(target_yaw):.3f}，角度（°）: {math.degrees(yaw):.2f},需要转的角度{math.degrees(turn_angle):.2f}")
-        rospy.loginfo(f"水平距离: {distance:.2f}")
+        rospy.loginfo(f"水平距离: {distance:.4f}")
         self.plot_pub.publish(pub_msg)
 
 
@@ -210,13 +211,13 @@ class PointCloudProcessor:
         # 判断一下这个corners的正确度
         ok,width,height =self.is_standard_backboard(right_top, left_top, left_bottom, right_bottom)
         if ok:
-            print(f"✅ 尺寸符合标准篮板：宽 {width:.3f} m，高 {height:.3f} m")
+            # print(f"✅ 尺寸符合标准篮板：宽 {width:.3f} m，高 {height:.3f} m")
             self.use_auto_bbox = True
         else:
             self.use_auto_bbox =False
 
         # 根据你的代码，A=右上，B=左上，C=左下，D=右下
-        A = right_top     # 右上
+        A = right_top     # 右上++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
         B = left_top      # 左上  
         C = left_bottom   # 左下
         D = right_bottom  # 右下
@@ -418,7 +419,7 @@ class PointCloudProcessor:
 
     def callback(self, msg):
         # 原始点云读取，并进行坐标变换
-        points_list = [(-y, x, z) for x, y, z in pc2.read_points(msg, field_names=("x", "y", "z"), skip_nans=True)]
+        points_list = [(x, y, z) for x, y, z in pc2.read_points(msg, field_names=("x", "y", "z"), skip_nans=True)]
 
         if len(points_list) == 0:
             rospy.logwarn("收到空点云")
@@ -453,7 +454,7 @@ class PointCloudProcessor:
             # 默认固定裁剪框
             x_range = (-2, 2)
             y_range = (5, 7)
-            z_range = (1.5, 3)
+            z_range = (1, 3.5)
         
         # print(f"x_range{x_range},y_range{y_range},z_range{z_range}")
         cropped = self.crop_box_filter(cloud, x_range, y_range, z_range)
@@ -468,7 +469,7 @@ class PointCloudProcessor:
 
         # 降低最小点云数量要求，从30降到20
         if cropped_np.shape[0] < 20:
-            rospy.loginfo(f"点云数量不足20个点，当前: {cropped_np.shape[0]}，忽略该帧")
+            # rospy.loginfo(f"点云数量不足20个点，当前: {cropped_np.shape[0]}，忽略该帧")
             return
         
         # Step 3: 【新增】单帧预检查 - 快速拟合并判断是否符合标准篮板
@@ -477,6 +478,8 @@ class PointCloudProcessor:
             return
         
         # Step 4: 将通过预检查的点云加入 buffer
+        # if len(self.buffer) >100:
+        #     return
         self.buffer.append(cropped)
         rospy.loginfo(f"✅ 帧已添加到buffer，当前buffer长度: {len(self.buffer)}")
 
@@ -493,7 +496,7 @@ class PointCloudProcessor:
                 return
                 
             all_points = np.vstack(all_points_list)
-            rospy.loginfo(f"合并后总点数: {all_points.shape[0]}")
+            # rospy.loginfo(f"合并后总点数: {all_points.shape[0]}")
 
             merged_cloud = pcl.PointCloud()
             merged_cloud.from_array(all_points)
@@ -523,7 +526,7 @@ class PointCloudProcessor:
             
             # 降低最小点云数量要求
             if points.shape[0] < 40:  # 从原来可能更高的要求降低到40
-                rospy.loginfo(f"点云数量不足40，当前: {points.shape[0]}")
+                # rospy.loginfo(f"点云数量不足40，当前: {points.shape[0]}")
                 return False
             
             # 快速计算内外矩形，使用更宽松的参数
@@ -562,7 +565,7 @@ class PointCloudProcessor:
             
             # 降低外部点数量要求
             if len(outer_points) < 12:  # 从20降低到12
-                rospy.loginfo(f"外部点数量不足12，当前: {len(outer_points)}")
+                # rospy.loginfo(f"外部点数量不足12，当前: {len(outer_points)}")
                 return False
 
             # 快速拟合四边形顶点，使用修改后的拟合方法
@@ -570,7 +573,7 @@ class PointCloudProcessor:
             
             # 判断角点是否有效
             if not corners or len(corners) != 4:
-                rospy.loginfo("无法拟合出4个有效角点")
+                # rospy.loginfo("无法拟合出4个有效角点")
                 return False
 
             corners_np = np.array(corners, dtype=np.float32)
