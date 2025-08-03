@@ -15,6 +15,7 @@ import math
 from port import SerialPorter
 import time
 from std_msgs.msg import Float32MultiArray, MultiArrayLayout, MultiArrayDimension
+#y坐标飘动
 
 class PointCloudProcessor:
     def __init__(self):
@@ -27,11 +28,12 @@ class PointCloudProcessor:
         self.point_pub = rospy.Publisher('/basketball_center_point', PointStamped, queue_size=10)
         self.plot_pub = rospy.Publisher("/plot", Float32MultiArray, queue_size=10)
         self.mag_header = None
+        self.data_pub = rospy.Publisher('/controller', Float32MultiArray, queue_size=10)
         self.marker_pub = rospy.Publisher("visualization_marker", Marker, queue_size=1)
         self.center = [0,0,0]
         rospy.Subscriber("/aft_mapped_to_init", Odometry, self.calculate_pose)
-        self.port = SerialPorter("/dev/serial_send")
-        self.port.open_port()
+        # self.port = SerialPorter("/dev/serial_send")
+        # self.port.open_port()
         self.corners_cjkc = None
         self.use_auto_bbox = False
         self.dX_offset = 0.2012
@@ -44,10 +46,10 @@ class PointCloudProcessor:
         (roll, pitch, yaw) = euler_from_quaternion(
             [orientation.x, orientation.y, orientation.z, orientation.w]
         )
-
+        rospy.loginfo(f"yaw: ({yaw:.2f})")
         # 坐标转换：将原始 (x, y, z) 转换为 (-y, x, z)
-        offset_global_x = math.cos(yaw) * self.dX_offset + math.sin(yaw) * self.dY_offset
-        offset_global_y = math.sin(yaw) * self.dX_offset - math.cos(yaw) * self.dY_offset   
+        # offset_global_x = math.cos(yaw) * self.dX_offset + math.sin(yaw) * self.dY_offset
+        # offset_global_y = math.sin(yaw) * self.dX_offset - math.cos(yaw) * self.dY_offset   
 
         # x1 = -position.y - offset_global_x
         # y1 = position.x - offset_global_y
@@ -56,21 +58,25 @@ class PointCloudProcessor:
         z1 = position.z
         transformed_position = (x1, y1, z1)
         x2, y2, z2 = self.center
+        # x2 = (40.5-30.8)*0.01
+        # y2 = 6.20
         # 方向向量（x正向为0°，逆时针为正）
         dx = x2 - x1
         dy = y2 - y1
         target_yaw = math.pi / 2 - math.atan2(dy, dx)  # 单位：弧度
         turn_angle = -yaw - target_yaw
         # 水平距离（不考虑z轴）
+
         distance = math.hypot(dx, dy) - 0.308
         pub_msg = Float32MultiArray()
         pub_msg.layout = MultiArrayLayout()
         pub_msg.data = [x1,y1,x2,y2,turn_angle,distance]
-        self.port.send_data([x1,y1,x2,y2,turn_angle,distance])
+        #self.port.send_data([x1,y1,x2,y2,turn_angle,distance])
+        self.data_pub.publish(pub_msg)
         # 打印或保存结果
         rospy.loginfo(f"当前坐标: ({x1:.2f}, {y1:.2f}, {z1:.2f})")
         rospy.loginfo(f"目标坐标: ({x2:.2f}, {y2:.2f}, {z2:.2f})")
-        rospy.loginfo(f"目标角度: {math.degrees(target_yaw):.3f}，角度（°）: {math.degrees(yaw):.2f},需要转的角度{math.degrees(turn_angle):.2f}")
+        rospy.loginfo(f"目标角度: {target_yaw:.3f}，角度（°）: {math.degrees(yaw):.2f},需要转的角度{math.degrees(turn_angle):.2f}")
         rospy.loginfo(f"水平距离: {distance:.4f}")
         self.plot_pub.publish(pub_msg)
 
@@ -244,7 +250,7 @@ class PointCloudProcessor:
 
         hoop_center = bottom_mid + offset_vec
         basket_center = tuple(hoop_center)
-        # print(f"球框中心:{basket_center}")
+        print(f"球框中心:{basket_center}")
 
         self.center =  basket_center
         # 计算中心点
@@ -339,15 +345,49 @@ class PointCloudProcessor:
         ]
         return corners
     
+    # def fit_rectangle_from_pointcloud(self, points: np.ndarray):
+    #     points = np.array(points, dtype=np.float32)
+    #     if points.ndim != 2 or points.shape[1] < 3:
+    #         rospy.logwarn("点云数据格式不正确，shape=%s" % str(points.shape))
+    #         return []
+
+    #     xz_points = points[:, [0, 2]]  # 拟合用XZ
+    #     origin_points = points         # 保存原始3D点用于还原Y
+
+    #     # 剔除异常值
+    #     def filter_percentile(p, low=0.05, high=0.95):
+    #         x_min, x_max = np.percentile(p[:, 0], [low*100, high*100])
+    #         z_min, z_max = np.percentile(p[:, 1], [(low+0.1)*100, (high-0.05)*100])
+    #         mask = (p[:, 0] >= x_min) & (p[:, 0] <= x_max) & \
+    #             (p[:, 1] >= z_min) & (p[:, 1] <= z_max)
+    #         return p[mask]
+        
+    #     xz_points_filtered = filter_percentile(xz_points)
+    #     if len(xz_points_filtered) < 50:
+    #         rospy.logwarn("点数量太少，无法拟合矩形")
+    #         return []
+
+    #     rect = cv2.minAreaRect(xz_points_filtered)
+    #     box = cv2.boxPoints(rect)  # shape: (4, 2), in XZ
+    #     box = self.reorder_box_points_2d(np.array(box))
+
+    #     # 还原Y：从原始点云中寻找最近的点来获取Y
+    #     tree = cKDTree(points[:, [0, 2]])
+    #     _, indices = tree.query(box, k=1)  # 每个角点找最近的点
+    #     box_3d = [tuple(points[i]) for i in indices]  # 直接用原始点
+
+    #     return box_3d
+
+
     def fit_rectangle_from_pointcloud(self, points: np.ndarray):
         points = np.array(points, dtype=np.float32)
         if points.ndim != 2 or points.shape[1] < 3:
             rospy.logwarn("点云数据格式不正确，shape=%s" % str(points.shape))
             return []
-
+        
         xz_points = points[:, [0, 2]]  # 拟合用XZ
-        origin_points = points         # 保存原始3D点用于还原Y
-
+        origin_points = points  # 保存原始3D点用于还原Y
+        
         # 剔除异常值
         def filter_percentile(p, low=0.05, high=0.95):
             x_min, x_max = np.percentile(p[:, 0], [low*100, high*100])
@@ -360,16 +400,77 @@ class PointCloudProcessor:
         if len(xz_points_filtered) < 50:
             rospy.logwarn("点数量太少，无法拟合矩形")
             return []
-
+        
         rect = cv2.minAreaRect(xz_points_filtered)
         box = cv2.boxPoints(rect)  # shape: (4, 2), in XZ
         box = self.reorder_box_points_2d(np.array(box))
-
-        # 还原Y：从原始点云中寻找最近的点来获取Y
-        tree = cKDTree(points[:, [0, 2]])
-        _, indices = tree.query(box, k=1)  # 每个角点找最近的点
-        box_3d = [tuple(points[i]) for i in indices]  # 直接用原始点
-
+        
+        # 改进的Y值还原方法：使用矩形区域内点的Y值统计
+        def get_stable_y_value(points_3d, rect_2d, box_2d):
+            """
+            获取稳定的Y值，基于矩形区域内点的统计
+            """
+            center, (width, height), angle = rect_2d
+            
+            # 创建矩形区域掩码
+            def point_in_rotated_rect(points_xz, rect_info):
+                center_pt, (w, h), ang = rect_info
+                cos_a = np.cos(np.radians(ang))
+                sin_a = np.sin(np.radians(ang))
+                
+                # 平移到矩形中心
+                translated = points_xz - center_pt
+                
+                # 旋转到矩形坐标系
+                rotated_x = translated[:, 0] * cos_a + translated[:, 1] * sin_a
+                rotated_y = -translated[:, 0] * sin_a + translated[:, 1] * cos_a
+                
+                # 检查是否在矩形内（稍微扩大边界以包含更多点）
+                margin = 0.1  # 10cm边界扩展
+                return (np.abs(rotated_x) <= w/2 + margin) & (np.abs(rotated_y) <= h/2 + margin)
+            
+            # 找到矩形区域内的所有点
+            xz_coords = points_3d[:, [0, 2]]
+            mask = point_in_rotated_rect(xz_coords, rect_2d)
+            region_points = points_3d[mask]
+            
+            if len(region_points) >= 10:  # 有足够的点进行统计
+                # 使用中位数，对异常值更鲁棒
+                y_median = np.median(region_points[:, 1])
+                
+                # 可选：进一步过滤异常Y值
+                y_std = np.std(region_points[:, 1])
+                y_mean = np.mean(region_points[:, 1])
+                
+                # 如果中位数和均值差异不大，使用中位数；否则使用均值
+                if abs(y_median - y_mean) < y_std:
+                    return y_median
+                else:
+                    # 过滤掉3-sigma外的异常值后重新计算
+                    y_filtered = region_points[:, 1]
+                    mask_normal = np.abs(y_filtered - y_mean) <= 2 * y_std
+                    if np.sum(mask_normal) >= 5:
+                        return np.median(y_filtered[mask_normal])
+                    else:
+                        return y_median
+            else:
+                # 备选方案1：使用距离加权的附近点
+                tree = cKDTree(points_3d[:, [0, 2]])
+                box_center = np.mean(box_2d, axis=0)
+                
+                # 找到矩形中心附近的点
+                distances, indices = tree.query(box_center, k=min(20, len(points_3d)))
+                weights = 1.0 / (distances + 0.01)  # 距离加权
+                weights = weights / np.sum(weights)
+                
+                return np.average(points_3d[indices, 1], weights=weights)
+        
+        # 获取稳定的Y值
+        stable_y = get_stable_y_value(origin_points, rect, box)
+        
+        # 构建3D矩形角点
+        box_3d = [(x, stable_y, z) for x, z in box]
+        
         return box_3d
 
 
@@ -418,6 +519,8 @@ class PointCloudProcessor:
         return reordered_box
 
     def callback(self, msg):
+        # if self.port.receive_data():
+        #     self.buffer.clear()
         # 原始点云读取，并进行坐标变换
         points_list = [(x, y, z) for x, y, z in pc2.read_points(msg, field_names=("x", "y", "z"), skip_nans=True)]
 
@@ -478,8 +581,9 @@ class PointCloudProcessor:
             return
         
         # Step 4: 将通过预检查的点云加入 buffer
-        # if len(self.buffer) >100:
+        # if len(self.buffer) > 120:
         #     return
+        
         self.buffer.append(cropped)
         rospy.loginfo(f"✅ 帧已添加到buffer，当前buffer长度: {len(self.buffer)}")
 
@@ -708,8 +812,8 @@ class PointCloudProcessor:
 
         # 发布
         self.marker_pub.publish(marker_box)
-        # self.marker_pub.publish(marker_diag)
-        # self.marker_pub.publish(marker_center)
+        self.marker_pub.publish(marker_diag)
+        self.marker_pub.publish(marker_center)
 
 if __name__ == '__main__':
     try:
@@ -717,4 +821,5 @@ if __name__ == '__main__':
         processor = PointCloudProcessor()
         rospy.spin()
     finally:
-        processor.port.close_port()
+        #processor.port.close_port()
+        pass

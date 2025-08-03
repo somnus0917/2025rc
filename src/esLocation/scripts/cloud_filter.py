@@ -56,7 +56,8 @@ class PointCloudProcessor:
         target_yaw = math.pi / 2 - math.atan2(dy, dx)  # 单位：弧度
         turn_angle = -yaw - target_yaw
         # 水平距离（不考虑z轴）
-        distance = math.hypot(dx, dy) - 0.3
+        distance = math.hypot(dx, dy) - 0.308
+        print("++++++++++++++++++++++++++")
         self.port.send_data([x1,y1,x2,y2,turn_angle,distance])
         # int_msg = Int32()
         # int_msg.data = 1
