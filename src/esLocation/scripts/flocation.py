@@ -37,7 +37,7 @@ class FullCourtLocationConfig:
     """全场定位配置常量"""
     
     # 全场定位范围 (原始中场为 x:(-2,2), y:(5,7))
-    FULL_COURT_X_RANGE = (-6, -2) #靠右边
+    FULL_COURT_X_RANGE = (2, 6) #靠zuobian
     FULL_COURT_Y_RANGE = (12.5, 14.5)
     FULL_COURT_Z_RANGE = (1, 3.5)
     
