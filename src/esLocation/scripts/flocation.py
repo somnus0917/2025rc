@@ -37,14 +37,14 @@ class FullCourtLocationConfig:
     """全场定位配置常量"""
     
     # 全场定位范围 (原始中场为 x:(-2,2), y:(5,7))
-    FULL_COURT_X_RANGE = (2, 6) #靠zuobian
+    FULL_COURT_X_RANGE = (1, 6) #靠zuobian
     FULL_COURT_Y_RANGE = (12.5, 14.5)
     FULL_COURT_Z_RANGE = (1, 3.5)
     
     # 标准篮板尺寸
     STANDARD_BACKBOARD_WIDTH = 1.8   # 米
     STANDARD_BACKBOARD_HEIGHT = 1.05  # 米
-    BACKBOARD_TOLERANCE = 0.2  # 尺寸容差
+    BACKBOARD_TOLERANCE = 0.1  # 尺寸容差
     
     # 启动模式参数
     STARTUP_POINT_THRESHOLD = 1000  # 启动阶段需要累积的最小点数
@@ -630,7 +630,7 @@ class FullCourtPointCloudProcessor:
             right_top, left_top, left_bottom, right_bottom = corners_np
             ok, width, height = self._is_standard_backboard(
                 right_top, left_top, left_bottom, right_bottom, 
-                tolerance=0.5  # 放宽容差到50cm
+                tolerance=0.3  # 放宽容差到50cm
             )
             
             if ok:
